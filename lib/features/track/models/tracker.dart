@@ -22,9 +22,16 @@ class RecurringSchedule {
   factory RecurringSchedule.fromJson(Map<String, dynamic> json) {
     List<String> days = [];
     if (json['weekdays'] is String) {
-      days = (json['weekdays'] as String).split(',');
+      days = (json['weekdays'] as String)
+          .split(',')
+          .map((d) => d.trim().toLowerCase())
+          .where((d) => d.isNotEmpty)
+          .toList();
     } else if (json['weekdays'] is List) {
-      days = List<String>.from(json['weekdays']);
+      days = List<String>.from(json['weekdays'])
+          .map((d) => d.trim().toLowerCase())
+          .where((d) => d.isNotEmpty)
+          .toList();
     }
 
     return RecurringSchedule(

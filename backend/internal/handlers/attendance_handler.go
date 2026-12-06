@@ -2,59 +2,51 @@ package handlers
 
 import (
 	"net/http"
+	"strings"
 
-	"performax/backend/internal/database"
+	"performax/backend/internal/middleware"
 	"performax/backend/internal/models"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
-type AttendanceHandler struct{}
+type AttendanceHandler struct {
+	db *gorm.DB
+}
 
-func NewAttendanceHandler() *AttendanceHandler {
-	return &AttendanceHandler{}
+func NewAttendanceHandler(db *gorm.DB) *AttendanceHandler {
+	return &AttendanceHandler{db: db}
 }
 
 func (h *AttendanceHandler) GetCategories(c *gin.Context) {
-	userID := c.MustGet("user_id").(uint)
+	userID, ok := middleware.UserIDFromContext(c)
+	if !ok {
+		return
+	}
+	if h.db == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
+		return
+	}
 
-	var categories []models.AttendanceCategory
-	if database.DB != nil {
-		database.DB.Where("user_id = ?", userID).Preload("Logs").Find(&categories)
-	} else {
-		categories = []models.AttendanceCategory{
-			{
-				ID:                 1,
-				UserID:             userID,
-				Name:               "College / Work",
-				AttendedDays:       23,
-				TotalScheduledDays: 25,
-				IconName:           "school",
-			},
-			{
-				ID:                 2,
-				UserID:             userID,
-				Name:               "Gym & Fitness",
-				AttendedDays:       16,
-				TotalScheduledDays: 20,
-				IconName:           "fitness",
-			},
-			{
-				ID:                 3,
-				UserID:             userID,
-				Name:               "Daily Study Session",
-				AttendedDays:       27,
-				TotalScheduledDays: 30,
-				IconName:           "book",
-			},
-		}
+	categories := make([]models.AttendanceCategory, 0)
+	if err := h.db.Where("user_id = ?", userID).Preload("Logs").Find(&categories).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch attendance categories"})
+		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"categories": categories})
 }
 
 func (h *AttendanceHandler) CreateCategory(c *gin.Context) {
-	userID := c.MustGet("user_id").(uint)
+	userID, ok := middleware.UserIDFromContext(c)
+	if !ok {
+		return
+	}
+	if h.db == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
+		return
+	}
 
 	var req models.CreateCategoryRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -62,20 +54,32 @@ func (h *AttendanceHandler) CreateCategory(c *gin.Context) {
 		return
 	}
 
-	category := models.AttendanceCategory{
-		UserID:             userID,
-		Name:               req.Name,
-		TotalScheduledDays: req.TotalScheduledDays,
-		IconName:           req.IconName,
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Category name cannot be blank"})
+		return
 	}
 
-	if database.DB != nil {
-		if err := database.DB.Create(&category).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create attendance category"})
-			return
-		}
-	} else {
-		category.ID = 1
+	if req.TotalScheduledDays < 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "total_scheduled_days cannot be negative"})
+		return
+	}
+
+	iconName := strings.TrimSpace(req.IconName)
+	if iconName == "" {
+		iconName = "check"
+	}
+
+	category := models.AttendanceCategory{
+		UserID:             userID,
+		Name:               name,
+		TotalScheduledDays: req.TotalScheduledDays,
+		IconName:           iconName,
+	}
+
+	if err := h.db.Create(&category).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create attendance category"})
+		return
 	}
 
 	c.JSON(http.StatusCreated, category)

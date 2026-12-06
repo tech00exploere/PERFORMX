@@ -1,19 +1,72 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/adaptive_box_holder.dart';
+import '../../shared/providers/performance_provider.dart';
 
-class DailyReviewDialog extends StatefulWidget {
+class DailyReviewDialog extends ConsumerStatefulWidget {
   const DailyReviewDialog({super.key});
 
   @override
-  State<DailyReviewDialog> createState() => _DailyReviewDialogState();
+  ConsumerState<DailyReviewDialog> createState() => _DailyReviewDialogState();
 }
 
-class _DailyReviewDialogState extends State<DailyReviewDialog> {
+class _DailyReviewDialogState extends ConsumerState<DailyReviewDialog> {
   final _accomplishedController = TextEditingController();
   final _missedController = TextEditingController();
   final _improvementController = TextEditingController();
   double _satisfactionRating = 4.0;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = ref.read(performanceProvider).todayReview;
+    if (existing != null) {
+      _accomplishedController.text = existing['accomplished']?.toString() ?? '';
+      _missedController.text = existing['missed']?.toString() ?? '';
+      _improvementController.text = existing['improvement']?.toString() ?? '';
+      _satisfactionRating =
+          ((existing['rating'] as num?)?.toDouble() ?? 4.0).clamp(1.0, 5.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _accomplishedController.dispose();
+    _missedController.dispose();
+    _improvementController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _isSaving = true);
+    try {
+      await ref.read(performanceProvider.notifier).saveDailyReview(
+            accomplished: _accomplishedController.text,
+            missed: _missedController.text,
+            improvement: _improvementController.text,
+            rating: _satisfactionRating.toInt(),
+          );
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Daily reflection saved!'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to save reflection: $e'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -138,7 +191,7 @@ class _DailyReviewDialogState extends State<DailyReviewDialog> {
                   ),
                 ),
                 Text(
-                  '${_satisfactionRating.toInt()} / 5 ⭐',
+                  '${_satisfactionRating.toInt()} / 5',
                   style: const TextStyle(
                     color: AppColors.warning,
                     fontWeight: FontWeight.bold,
@@ -176,16 +229,7 @@ class _DailyReviewDialogState extends State<DailyReviewDialog> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  onPressed: () {
-                    // Save review & close
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Daily reflection saved! Keep pushing 🚀'),
-                        backgroundColor: AppColors.success,
-                      ),
-                    );
-                  },
+                  onPressed: _isSaving ? null : _save,
                   child: const Text('Save Reflection'),
                 ),
               ],

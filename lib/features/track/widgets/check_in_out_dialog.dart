@@ -5,7 +5,8 @@ import '../models/tracker_entry.dart';
 
 class CheckInOutDialog extends StatefulWidget {
   final DailyOccurrence occurrence;
-  final Function(String action, String notes, TrackAttendanceStatus status) onSave;
+  final Function(String action, String notes, TrackAttendanceStatus status)
+      onSave;
 
   const CheckInOutDialog({
     super.key,
@@ -30,14 +31,24 @@ class _CheckInOutDialogState extends State<CheckInOutDialog> {
   }
 
   @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final isCheckedIn = widget.occurrence.hasOpenCheckIn;
+    final checkAction = isCheckedIn ? 'check_out' : 'check_in';
+    final checkLabel = isCheckedIn ? 'Check Out Now' : 'Check In Now';
+
     return Dialog(
       backgroundColor: AppColors.cardBackground,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
         side: const BorderSide(color: AppColors.border),
       ),
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(22.0),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -71,7 +82,7 @@ class _CheckInOutDialogState extends State<CheckInOutDialog> {
                         ),
                       ),
                       Text(
-                        'Mark presence, check-in, or update status',
+                        'Timestamped check-in/out or manual status',
                         style: TextStyle(
                           color: AppColors.textMuted,
                           fontSize: 12,
@@ -83,8 +94,38 @@ class _CheckInOutDialogState extends State<CheckInOutDialog> {
               ],
             ),
             const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor:
+                      isCheckedIn ? AppColors.warning : AppColors.success,
+                  side: BorderSide(
+                    color: isCheckedIn ? AppColors.warning : AppColors.success,
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                onPressed: () {
+                  widget.onSave(
+                    checkAction,
+                    _notesController.text.trim(),
+                    _selectedStatus,
+                  );
+                  Navigator.pop(context);
+                },
+                icon: Icon(
+                  isCheckedIn ? Icons.logout_rounded : Icons.login_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  checkLabel,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
             const Text(
-              'Attendance Status',
+              'Or Update Status Manually',
               style: TextStyle(
                 color: AppColors.textPrimary,
                 fontWeight: FontWeight.bold,
@@ -94,6 +135,7 @@ class _CheckInOutDialogState extends State<CheckInOutDialog> {
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
+              runSpacing: 8,
               children: TrackAttendanceStatus.values.map((s) {
                 final isSelected = _selectedStatus == s;
                 return ChoiceChip(
@@ -148,13 +190,13 @@ class _CheckInOutDialogState extends State<CheckInOutDialog> {
                   ),
                   onPressed: () {
                     widget.onSave(
-                      'check_in',
-                      _notesController.text,
+                      'status',
+                      _notesController.text.trim(),
                       _selectedStatus,
                     );
                     Navigator.pop(context);
                   },
-                  child: const Text('Save Record'),
+                  child: const Text('Save Status'),
                 ),
               ],
             ),

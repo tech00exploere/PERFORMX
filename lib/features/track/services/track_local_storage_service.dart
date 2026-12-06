@@ -6,6 +6,11 @@ class TrackLocalStorageService {
   static const String _keyTodayOccurrences = 'performx_today_occurrences';
   static const String _keyOfflineQueue = 'performx_offline_queue';
 
+  Future<bool> hasCachedTrackers() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.containsKey(_keyTrackers);
+  }
+
   Future<void> cacheTrackers(List<Map<String, dynamic>> trackers) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyTrackers, jsonEncode(trackers));
@@ -21,7 +26,13 @@ class TrackLocalStorageService {
     return [];
   }
 
-  Future<void> cacheTodayOccurrences(List<Map<String, dynamic>> occurrences) async {
+  Future<bool> hasCachedTodayOccurrences() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.containsKey(_keyTodayOccurrences);
+  }
+
+  Future<void> cacheTodayOccurrences(
+      List<Map<String, dynamic>> occurrences) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyTodayOccurrences, jsonEncode(occurrences));
   }
@@ -37,9 +48,13 @@ class TrackLocalStorageService {
   }
 
   Future<void> queueOfflineAction(Map<String, dynamic> action) async {
-    final prefs = await SharedPreferences.getInstance();
     final queue = await getOfflineQueue();
     queue.add(action);
+    await setOfflineQueue(queue);
+  }
+
+  Future<void> setOfflineQueue(List<Map<String, dynamic>> queue) async {
+    final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyOfflineQueue, jsonEncode(queue));
   }
 
@@ -55,6 +70,13 @@ class TrackLocalStorageService {
 
   Future<void> clearOfflineQueue() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyOfflineQueue);
+  }
+
+  Future<void> clearAllTrackCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyTrackers);
+    await prefs.remove(_keyTodayOccurrences);
     await prefs.remove(_keyOfflineQueue);
   }
 }

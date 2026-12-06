@@ -5,6 +5,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/adaptive_box_holder.dart';
 import '../models/tracker.dart';
 import '../providers/track_provider.dart';
+import '../repositories/track_repository.dart';
 
 class CreateTrackerScreen extends ConsumerStatefulWidget {
   const CreateTrackerScreen({super.key});
@@ -18,10 +19,13 @@ class _CreateTrackerScreenState extends ConsumerState<CreateTrackerScreen> {
   final _nameController = TextEditingController();
   final _categoryController = TextEditingController(text: 'General');
   final _targetController = TextEditingController(text: '1');
-  final _timeController = TextEditingController(text: '08:00');
+  final _startTimeController = TextEditingController(text: '08:00');
+  final _endTimeController = TextEditingController(text: '09:00');
 
   TrackerType _selectedType = TrackerType.attendance;
   HabitUnit _selectedUnit = HabitUnit.count;
+  bool _isSubmitting = false;
+  String? _validationError;
 
   final Map<String, bool> _weekdays = {
     'mon': true,
@@ -34,9 +38,112 @@ class _CreateTrackerScreenState extends ConsumerState<CreateTrackerScreen> {
   };
 
   @override
-  Widget build(BuildContext context) {
-    final notifier = ref.read(trackProvider.notifier);
+  void dispose() {
+    _nameController.dispose();
+    _categoryController.dispose();
+    _targetController.dispose();
+    _startTimeController.dispose();
+    _endTimeController.dispose();
+    super.dispose();
+  }
 
+  Future<void> _pickTime(TextEditingController controller) async {
+    final parts = controller.text.split(':');
+    final initial = TimeOfDay(
+      hour: (parts.length == 2 ? int.tryParse(parts[0]) : null) ?? 8,
+      minute: (parts.length == 2 ? int.tryParse(parts[1]) : null) ?? 0,
+    );
+    final picked = await showTimePicker(context: context, initialTime: initial);
+    if (picked != null) {
+      final hh = picked.hour.toString().padLeft(2, '0');
+      final mm = picked.minute.toString().padLeft(2, '0');
+      controller.text = '$hh:$mm';
+    }
+  }
+
+  bool _isValidTime(String value) {
+    final match = RegExp(r'^([01]\d|2[0-3]):([0-5]\d)$').hasMatch(value);
+    return match;
+  }
+
+  Future<void> _submit() async {
+    final name = _nameController.text.trim();
+    final category = _categoryController.text.trim();
+    final startTime = _startTimeController.text.trim();
+    final endTime = _endTimeController.text.trim();
+    final selectedDays = _weekdays.entries
+        .where((e) => e.value)
+        .map((e) => e.key)
+        .toList();
+
+    if (name.isEmpty) {
+      setState(() => _validationError = 'Please enter an activity name');
+      return;
+    }
+    if (selectedDays.isEmpty) {
+      setState(() => _validationError = 'Select at least one weekday');
+      return;
+    }
+    if (!_isValidTime(startTime)) {
+      setState(() => _validationError = 'Start time must use HH:MM (24h) format');
+      return;
+    }
+    if (endTime.isNotEmpty && !_isValidTime(endTime)) {
+      setState(() => _validationError = 'End time must use HH:MM (24h) format');
+      return;
+    }
+
+    double targetQty = 1.0;
+    if (_selectedType == TrackerType.habit) {
+      final parsed = double.tryParse(_targetController.text.trim());
+      if (parsed == null || parsed <= 0) {
+        setState(() => _validationError = 'Target quantity must be greater than 0');
+        return;
+      }
+      targetQty = parsed;
+    }
+
+    setState(() {
+      _validationError = null;
+      _isSubmitting = true;
+    });
+
+    final notifier = ref.read(trackProvider.notifier);
+    final newTracker = Tracker(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      name: name,
+      category: category.isEmpty ? 'General' : category,
+      type: _selectedType,
+      habitUnit: _selectedUnit,
+      targetQuantity: targetQty,
+    );
+
+    try {
+      await notifier.createTracker(
+        newTracker,
+        selectedDays.join(','),
+        startTime,
+        endTimeStr: endTime,
+      );
+      if (!mounted) return;
+      context.pop();
+    } on TrackApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _validationError = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _validationError = 'Failed to create tracker: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('New Activity / Tracker'),
@@ -183,7 +290,8 @@ class _CreateTrackerScreenState extends ConsumerState<CreateTrackerScreen> {
                         const SizedBox(height: 6),
                         TextField(
                           controller: _targetController,
-                          keyboardType: TextInputType.number,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
                         ),
                       ],
                     ),
@@ -203,7 +311,7 @@ class _CreateTrackerScreenState extends ConsumerState<CreateTrackerScreen> {
                         ),
                         const SizedBox(height: 6),
                         DropdownButtonFormField<HabitUnit>(
-                          value: _selectedUnit,
+                          initialValue: _selectedUnit,
                           dropdownColor: AppColors.cardBackground,
                           items: HabitUnit.values.map((u) {
                             return DropdownMenuItem(
@@ -242,6 +350,7 @@ class _CreateTrackerScreenState extends ConsumerState<CreateTrackerScreen> {
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
+              runSpacing: 8,
               children: _weekdays.keys.map((day) {
                 final active = _weekdays[day] ?? false;
                 return ChoiceChip(
@@ -264,22 +373,75 @@ class _CreateTrackerScreenState extends ConsumerState<CreateTrackerScreen> {
             ),
             const SizedBox(height: 16),
 
-            const Text(
-              'Scheduled Time & Reminder',
-              style: TextStyle(
-                color: AppColors.textPrimary,
-                fontWeight: FontWeight.bold,
-                fontSize: 14,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Start & Reminder',
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: _startTimeController,
+                        decoration: InputDecoration(
+                          hintText: '08:00',
+                          suffixIcon: IconButton(
+                            icon: const Icon(Icons.access_time_rounded),
+                            onPressed: () => _pickTime(_startTimeController),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'End Time',
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: _endTimeController,
+                        decoration: InputDecoration(
+                          hintText: '09:00',
+                          suffixIcon: IconButton(
+                            icon: const Icon(Icons.access_time_rounded),
+                            onPressed: () => _pickTime(_endTimeController),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 6),
-            TextField(
-              controller: _timeController,
-              decoration: const InputDecoration(
-                hintText: 'e.g. 08:00',
-                suffixIcon: Icon(Icons.access_time_rounded),
+
+            if (_validationError != null) ...[
+              const SizedBox(height: 16),
+              Text(
+                _validationError!,
+                style: const TextStyle(
+                  color: AppColors.danger,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
-            ),
+            ],
             const SizedBox(height: 28),
 
             SizedBox(
@@ -293,40 +455,24 @@ class _CreateTrackerScreenState extends ConsumerState<CreateTrackerScreen> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                onPressed: () {
-                  if (_nameController.text.isNotEmpty) {
-                    final selectedDaysList = _weekdays.entries
-                        .where((e) => e.value)
-                        .map((e) => e.key)
-                        .toList();
-
-                    final newTracker = Tracker(
-                      id: DateTime.now().millisecondsSinceEpoch.toString(),
-                      name: _nameController.text,
-                      category: _categoryController.text,
-                      type: _selectedType,
-                      habitUnit: _selectedUnit,
-                      targetQuantity:
-                          double.tryParse(_targetController.text) ?? 1.0,
-                    );
-
-                    notifier.createTracker(
-                      newTracker,
-                      selectedDaysList.join(','),
-                      _timeController.text,
-                    );
-
-                    context.pop();
-                  }
-                },
-                child: const Text(
-                  'CREATE TRACKER',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.0,
-                  ),
-                ),
+                onPressed: _isSubmitting ? null : _submit,
+                child: _isSubmitting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text(
+                        'CREATE TRACKER',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.0,
+                        ),
+                      ),
               ),
             ),
           ],

@@ -20,7 +20,8 @@ class PerformanceScoreBadge extends StatelessWidget {
   @override
   Widget build(BuildContext meContext) {
     final theme = Theme.of(meContext);
-    final remainingTargets = totalTargets - completedTargets;
+    final remainingTargets =
+        (totalTargets - completedTargets).clamp(0, totalTargets);
 
     return AdaptiveBoxHolder(
       padding: const EdgeInsets.all(20.0),

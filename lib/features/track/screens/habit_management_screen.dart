@@ -39,10 +39,10 @@ class HabitManagementScreen extends ConsumerWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Column(
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      const Text(
                         'Habit Consistency Rate',
                         style: TextStyle(
                           color: AppColors.textMuted,
@@ -50,10 +50,10 @@ class HabitManagementScreen extends ConsumerWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      SizedBox(height: 6),
+                      const SizedBox(height: 6),
                       Text(
-                        '85% Daily Target',
-                        style: TextStyle(
+                        '${(state.summary?.habitProgress ?? 0.0).toInt()}% Daily Target',
+                        style: const TextStyle(
                           color: AppColors.textPrimary,
                           fontSize: 24,
                           fontWeight: FontWeight.bold,

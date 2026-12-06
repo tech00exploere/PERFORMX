@@ -37,30 +37,30 @@ class AttendanceManagementScreen extends ConsumerWidget {
               color: AppColors.cardBackground,
               border: Border.all(color: AppColors.border),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Monthly Consistency',
-                        style: TextStyle(
-                          color: AppColors.textMuted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Attendance Rate',
+                          style: TextStyle(
+                            color: AppColors.textMuted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      SizedBox(height: 6),
-                      Text(
-                        '92% Present',
-                        style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
+                        const SizedBox(height: 6),
+                        Text(
+                          '${(state.summary?.attendancePercentage ?? 0.0).toInt()}% Present',
+                          style: const TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
                   AdaptiveBoxHolder(
                     width: 52,
                     height: 52,
@@ -133,7 +133,9 @@ class AttendanceManagementScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${tracker.category} • Scheduled',
+                              tracker.schedules.isNotEmpty
+                                  ? '${tracker.category} • ${tracker.schedules.first.weekdays.map((d) => d.toUpperCase()).join(", ")}'
+                                  : '${tracker.category} • Scheduled',
                               style: const TextStyle(
                                 color: AppColors.textSecondary,
                                 fontSize: 12,

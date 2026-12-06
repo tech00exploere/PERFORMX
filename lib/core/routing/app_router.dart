@@ -1,4 +1,5 @@
 import 'package:go_router/go_router.dart';
+import '../../features/auth/screens/auth_screen.dart';
 import '../../features/main_shell.dart';
 import '../../features/profile/profile_screen.dart';
 import '../../features/track/screens/track_dashboard_screen.dart';
@@ -14,6 +15,10 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/',
       builder: (context, state) => const MainShell(),
+    ),
+    GoRoute(
+      path: '/auth',
+      builder: (context, state) => const AuthScreen(),
     ),
     GoRoute(
       path: '/profile',

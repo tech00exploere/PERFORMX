@@ -1,11 +1,14 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../shared/models/focus_session.dart';
+import '../../shared/models/goal.dart';
 
 class LocalStorageService {
   static const String _keyDailyScore = 'performx_daily_score';
   static const String _keyGoals = 'performx_goals';
   static const String _keyFocusSessions = 'performx_focus_sessions';
-  static const String _keyAttendance = 'performx_attendance';
+  static const String _keyDailyReviewPrefix = 'performx_daily_review_';
+  static const String _keyOfflineQueue = 'performx_perf_offline_queue';
 
   Future<void> saveDailyScore(int score) async {
     final prefs = await SharedPreferences.getInstance();
@@ -14,20 +17,99 @@ class LocalStorageService {
 
   Future<int> getDailyScore() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt(_keyDailyScore) ?? 82;
+    return prefs.getInt(_keyDailyScore) ?? 0;
   }
 
-  Future<void> saveOfflineData(String key, Map<String, dynamic> data) async {
+  Future<bool> hasCachedGoals() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(key, jsonEncode(data));
+    return prefs.containsKey(_keyGoals);
   }
 
-  Future<Map<String, dynamic>?> getOfflineData(String key) async {
+  Future<void> cacheGoals(List<Goal> goals) async {
     final prefs = await SharedPreferences.getInstance();
-    final jsonStr = prefs.getString(key);
+    await prefs.setString(
+      _keyGoals,
+      jsonEncode(goals.map((g) => g.toJson()).toList()),
+    );
+  }
+
+  Future<List<Goal>> getCachedGoals() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyGoals);
+    if (raw == null || raw.isEmpty) return [];
+    final decoded = jsonDecode(raw) as List;
+    return decoded
+        .map((e) => Goal.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<bool> hasCachedFocusSessions() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.containsKey(_keyFocusSessions);
+  }
+
+  Future<void> cacheFocusSessions(List<FocusSession> sessions) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _keyFocusSessions,
+      jsonEncode(sessions.map((s) => s.toJson()).toList()),
+    );
+  }
+
+  Future<List<FocusSession>> getCachedFocusSessions() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyFocusSessions);
+    if (raw == null || raw.isEmpty) return [];
+    final decoded = jsonDecode(raw) as List;
+    return decoded
+        .map((e) => FocusSession.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> saveDailyReview(
+      String dateKey, Map<String, dynamic> data) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('$_keyDailyReviewPrefix$dateKey', jsonEncode(data));
+  }
+
+  Future<Map<String, dynamic>?> getDailyReview(String dateKey) async {
+    final prefs = await SharedPreferences.getInstance();
+    final jsonStr = prefs.getString('$_keyDailyReviewPrefix$dateKey');
     if (jsonStr != null) {
       return jsonDecode(jsonStr) as Map<String, dynamic>;
     }
     return null;
+  }
+
+  Future<void> queueOfflineAction(Map<String, dynamic> action) async {
+    final queue = await getOfflineQueue();
+    queue.add(action);
+    await setOfflineQueue(queue);
+  }
+
+  Future<void> setOfflineQueue(List<Map<String, dynamic>> queue) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyOfflineQueue, jsonEncode(queue));
+  }
+
+  Future<List<Map<String, dynamic>>> getOfflineQueue() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyOfflineQueue);
+    if (raw == null || raw.isEmpty) return [];
+    final decoded = jsonDecode(raw) as List;
+    return decoded.cast<Map<String, dynamic>>();
+  }
+
+  Future<void> clearOfflineQueue() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyOfflineQueue);
+  }
+
+  Future<void> clearPerformanceCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyGoals);
+    await prefs.remove(_keyFocusSessions);
+    await prefs.remove(_keyDailyScore);
+    await prefs.remove(_keyOfflineQueue);
   }
 }

@@ -1,6 +1,8 @@
 package models
 
 import (
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -12,6 +14,10 @@ const (
 	TrackerTypeHabit      TrackerType = "habit"
 )
 
+func (t TrackerType) IsValid() bool {
+	return t == TrackerTypeAttendance || t == TrackerTypeHabit
+}
+
 // HabitUnit defines the target measurement unit for quantifiable habits
 type HabitUnit string
 
@@ -22,7 +28,16 @@ const (
 	HabitUnitQuantity HabitUnit = "quantity"
 )
 
-// AttendanceStatus defines daily occurrence completion status
+func (u HabitUnit) IsValid() bool {
+	switch u {
+	case HabitUnitMinutes, HabitUnitHours, HabitUnitCount, HabitUnitQuantity:
+		return true
+	default:
+		return false
+	}
+}
+
+// OccurrenceStatus defines daily occurrence completion status
 type OccurrenceStatus string
 
 const (
@@ -32,6 +47,51 @@ const (
 	StatusAbsent  OccurrenceStatus = "absent"
 	StatusExcused OccurrenceStatus = "excused"
 )
+
+func (s OccurrenceStatus) IsValid() bool {
+	switch s {
+	case StatusPending, StatusPresent, StatusLate, StatusAbsent, StatusExcused:
+		return true
+	default:
+		return false
+	}
+}
+
+var validWeekdays = map[string]struct{}{
+	"mon": {},
+	"tue": {},
+	"wed": {},
+	"thu": {},
+	"fri": {},
+	"sat": {},
+	"sun": {},
+}
+
+// NormalizeWeekdays trims, lowercases, deduplicates, and validates weekday tokens.
+func NormalizeWeekdays(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("weekdays must contain at least one valid day (mon..sun)")
+	}
+
+	seen := make(map[string]struct{}, len(raw))
+	normalized := make([]string, 0, len(raw))
+	for _, day := range raw {
+		token := strings.ToLower(strings.TrimSpace(day))
+		if _, ok := validWeekdays[token]; !ok {
+			return nil, fmt.Errorf("invalid weekday %q: allowed values are mon, tue, wed, thu, fri, sat, sun", day)
+		}
+		if _, dup := seen[token]; dup {
+			continue
+		}
+		seen[token] = struct{}{}
+		normalized = append(normalized, token)
+	}
+
+	if len(normalized) == 0 {
+		return nil, fmt.Errorf("weekdays must contain at least one valid day (mon..sun)")
+	}
+	return normalized, nil
+}
 
 // Tracker definition
 type Tracker struct {

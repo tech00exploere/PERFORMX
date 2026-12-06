@@ -40,6 +40,23 @@ class ActivityEntry {
         'check_out_time': checkOutTime?.toIso8601String(),
         'notes': notes,
       };
+  ActivityEntry copyWith({
+    String? id,
+    String? occurrenceId,
+    double? measuredValue,
+    DateTime? checkInTime,
+    DateTime? checkOutTime,
+    String? notes,
+  }) {
+    return ActivityEntry(
+      id: id ?? this.id,
+      occurrenceId: occurrenceId ?? this.occurrenceId,
+      measuredValue: measuredValue ?? this.measuredValue,
+      checkInTime: checkInTime ?? this.checkInTime,
+      checkOutTime: checkOutTime ?? this.checkOutTime,
+      notes: notes ?? this.notes,
+    );
+  }
 }
 
 class DailyOccurrence {
@@ -58,6 +75,30 @@ class DailyOccurrence {
     required this.status,
     this.entries = const [],
   });
+
+  double get totalMeasuredValue =>
+      entries.fold(0.0, (sum, entry) => sum + entry.measuredValue);
+
+  bool get hasOpenCheckIn =>
+      entries.any((e) => e.checkInTime != null && e.checkOutTime == null);
+
+  DailyOccurrence copyWith({
+    String? id,
+    String? trackerId,
+    String? scheduleId,
+    String? occurrenceDate,
+    TrackAttendanceStatus? status,
+    List<ActivityEntry>? entries,
+  }) {
+    return DailyOccurrence(
+      id: id ?? this.id,
+      trackerId: trackerId ?? this.trackerId,
+      scheduleId: scheduleId ?? this.scheduleId,
+      occurrenceDate: occurrenceDate ?? this.occurrenceDate,
+      status: status ?? this.status,
+      entries: entries ?? this.entries,
+    );
+  }
 
   factory DailyOccurrence.fromJson(Map<String, dynamic> json) {
     List<ActivityEntry> logs = [];
@@ -99,5 +140,92 @@ class DailyOccurrence {
       default:
         return TrackAttendanceStatus.pending;
     }
+  }
+}
+
+class TrackHistorySummary {
+  final int totalOccurrences;
+  final int presentCount;
+  final int lateCount;
+  final int absentCount;
+  final int excusedCount;
+  final int pendingCount;
+
+  const TrackHistorySummary({
+    this.totalOccurrences = 0,
+    this.presentCount = 0,
+    this.lateCount = 0,
+    this.absentCount = 0,
+    this.excusedCount = 0,
+    this.pendingCount = 0,
+  });
+
+  factory TrackHistorySummary.fromJson(Map<String, dynamic> json) {
+    return TrackHistorySummary(
+      totalOccurrences: json['total_occurrences'] ?? 0,
+      presentCount: json['present_count'] ?? 0,
+      lateCount: json['late_count'] ?? 0,
+      absentCount: json['absent_count'] ?? 0,
+      excusedCount: json['excused_count'] ?? 0,
+      pendingCount: json['pending_count'] ?? 0,
+    );
+  }
+
+  factory TrackHistorySummary.fromOccurrences(List<DailyOccurrence> list) {
+    int present = 0;
+    int late = 0;
+    int absent = 0;
+    int excused = 0;
+    int pending = 0;
+    for (final occ in list) {
+      switch (occ.status) {
+        case TrackAttendanceStatus.present:
+          present++;
+        case TrackAttendanceStatus.late:
+          late++;
+        case TrackAttendanceStatus.absent:
+          absent++;
+        case TrackAttendanceStatus.excused:
+          excused++;
+        case TrackAttendanceStatus.pending:
+          pending++;
+      }
+    }
+    return TrackHistorySummary(
+      totalOccurrences: list.length,
+      presentCount: present,
+      lateCount: late,
+      absentCount: absent,
+      excusedCount: excused,
+      pendingCount: pending,
+    );
+  }
+}
+
+class TrackHistoryResult {
+  final String month;
+  final List<DailyOccurrence> occurrences;
+  final TrackHistorySummary summary;
+
+  const TrackHistoryResult({
+    required this.month,
+    required this.occurrences,
+    required this.summary,
+  });
+
+  factory TrackHistoryResult.fromJson(Map<String, dynamic> json) {
+    final rawOccs = json['occurrences'] as List? ?? const [];
+    final occurrences = rawOccs
+        .map((o) => DailyOccurrence.fromJson(o as Map<String, dynamic>))
+        .toList();
+    final summaryJson = json['summary'];
+    final summary = summaryJson is Map<String, dynamic>
+        ? TrackHistorySummary.fromJson(summaryJson)
+        : TrackHistorySummary.fromOccurrences(occurrences);
+    return TrackHistoryResult(
+      month: json['month']?.toString() ?? '',
+      occurrences: occurrences,
+      summary: summary,
+    );
   }
 }

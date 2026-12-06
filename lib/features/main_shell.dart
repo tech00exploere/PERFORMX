@@ -1,22 +1,27 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme/app_colors.dart';
-import 'dashboard/dashboard_screen.dart';
-import 'goals/goals_screen.dart';
-import 'focus_timer/focus_timer_screen.dart';
-import 'attendance/attendance_screen.dart';
+import '../features/track/providers/track_provider.dart';
+import '../shared/providers/performance_provider.dart';
 import 'analytics/analytics_screen.dart';
+import 'attendance/attendance_screen.dart';
+import 'dashboard/dashboard_screen.dart';
+import 'focus_timer/focus_timer_screen.dart';
+import 'goals/goals_screen.dart';
 
-class MainShell extends StatefulWidget {
+class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key});
 
   @override
-  State<MainShell> createState() => _MainShellState();
+  ConsumerState<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> {
-  int _currentIndex = 0;
+class _MainShellState extends ConsumerState<MainShell>
+    with WidgetsBindingObserver {
+  Timer? _syncTimer;
 
-  final List<Widget> _screens = const [
+  static const List<Widget> _screens = [
     DashboardScreen(),
     GoalsScreen(),
     FocusTimerScreen(),
@@ -25,10 +30,41 @@ class _MainShellState extends State<MainShell> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _syncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      _refreshAll();
+    });
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshAll();
+    }
+  }
+
+  void _refreshAll() {
+    if (!mounted) return;
+    ref.read(trackProvider.notifier).refresh();
+    ref.read(performanceProvider.notifier).refresh();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final currentIndex = ref.watch(mainTabIndexProvider);
+
     return Scaffold(
       body: IndexedStack(
-        index: _currentIndex,
+        index: currentIndex,
         children: _screens,
       ),
       bottomNavigationBar: Container(
@@ -38,11 +74,9 @@ class _MainShellState extends State<MainShell> {
           ),
         ),
         child: BottomNavigationBar(
-          currentIndex: _currentIndex,
+          currentIndex: currentIndex,
           onTap: (index) {
-            setState(() {
-              _currentIndex = index;
-            });
+            ref.read(mainTabIndexProvider.notifier).setTab(index);
           },
           items: const [
             BottomNavigationBarItem(

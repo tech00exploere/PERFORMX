@@ -11,8 +11,10 @@ type DailyPerformanceSummary struct {
 }
 
 type WeeklyTrendPoint struct {
-	Day   string `json:"day"`
-	Score int    `json:"score"`
+	Day        string  `json:"day"`
+	Date       string  `json:"date,omitempty"`
+	Score      int     `json:"score"`
+	FocusHours float64 `json:"focus_hours"`
 }
 
 type AnalyticsReport struct {

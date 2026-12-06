@@ -20,6 +20,26 @@ class HabitProgressDialog extends StatefulWidget {
 class _HabitProgressDialogState extends State<HabitProgressDialog> {
   final _valueController = TextEditingController(text: '1');
   final _notesController = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _valueController.dispose();
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final val = double.tryParse(_valueController.text.trim());
+    if (val == null || val <= 0) {
+      setState(() {
+        _errorText = 'Enter a positive number';
+      });
+      return;
+    }
+    widget.onSave(val, _notesController.text.trim());
+    Navigator.pop(context);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +49,7 @@ class _HabitProgressDialogState extends State<HabitProgressDialog> {
         borderRadius: BorderRadius.circular(20),
         side: const BorderSide(color: AppColors.border),
       ),
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(22.0),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -86,9 +106,16 @@ class _HabitProgressDialogState extends State<HabitProgressDialog> {
             const SizedBox(height: 6),
             TextField(
               controller: _valueController,
-              keyboardType: TextInputType.number,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) {
+                if (_errorText != null) {
+                  setState(() => _errorText = null);
+                }
+              },
               decoration: InputDecoration(
                 suffixText: widget.tracker.habitUnit.name,
+                errorText: _errorText,
               ),
             ),
             const SizedBox(height: 14),
@@ -121,11 +148,7 @@ class _HabitProgressDialogState extends State<HabitProgressDialog> {
                     backgroundColor: AppColors.success,
                     foregroundColor: Colors.white,
                   ),
-                  onPressed: () {
-                    final val = double.tryParse(_valueController.text) ?? 1.0;
-                    widget.onSave(val, _notesController.text);
-                    Navigator.pop(context);
-                  },
+                  onPressed: _submit,
                   child: const Text('Add Progress'),
                 ),
               ],

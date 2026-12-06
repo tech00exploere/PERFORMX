@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/adaptive_box_holder.dart';
 import '../../shared/models/goal.dart';
 import '../../shared/providers/performance_provider.dart';
+import '../../shared/repositories/performx_repository.dart';
 
 class GoalsScreen extends ConsumerStatefulWidget {
   const GoalsScreen({super.key});
@@ -15,6 +16,28 @@ class GoalsScreen extends ConsumerStatefulWidget {
 
 class _GoalsScreenState extends ConsumerState<GoalsScreen> {
   GoalTimeframe selectedTimeframe = GoalTimeframe.monthly;
+
+  Future<void> _runAction(Future<void> Function() action) async {
+    try {
+      await action();
+    } on PerformxApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to update goal: $e'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +55,15 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
           IconButton(
             icon: const Icon(Icons.add_circle_outline_rounded),
             color: AppColors.primary,
-            onPressed: () => _showAddGoalDialog(context, notifier),
+            onPressed: () {
+              showDialog(
+                context: context,
+                builder: (context) => _AddGoalDialog(
+                  timeframe: selectedTimeframe,
+                  onCreate: (goal) => _runAction(() => notifier.addGoal(goal)),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -86,237 +117,327 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
 
             // Goals List
             Expanded(
-              child: filteredGoals.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
+              child: RefreshIndicator(
+                onRefresh: () => notifier.refresh(),
+                child: filteredGoals.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
                         children: [
-                          Icon(
-                            Icons.flag_outlined,
-                            size: 48,
-                            color: AppColors.textMuted.withValues(alpha: 0.5),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'No ${selectedTimeframe.name} goals yet',
-                            style: const TextStyle(
-                              color: AppColors.textMuted,
-                              fontSize: 14,
+                          SizedBox(
+                            height: 280,
+                            child: Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.flag_outlined,
+                                    size: 48,
+                                    color: AppColors.textMuted
+                                        .withValues(alpha: 0.5),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'No ${selectedTimeframe.name} goals yet',
+                                    style: const TextStyle(
+                                      color: AppColors.textMuted,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ],
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: filteredGoals.length,
-                      itemBuilder: (context, index) {
-                        final goal = filteredGoals[index];
-                        final formattedDeadline =
-                            DateFormat('d MMM').format(goal.deadline);
+                      )
+                    : ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        itemCount: filteredGoals.length,
+                        itemBuilder: (context, index) {
+                          final goal = filteredGoals[index];
+                          final formattedDeadline =
+                              DateFormat('d MMM').format(goal.deadline);
 
-                        return AdaptiveBoxHolder(
-                          margin: const EdgeInsets.only(bottom: 16),
-                          padding: const EdgeInsets.all(18),
-                          color: AppColors.cardBackground,
-                          border: Border.all(color: AppColors.border),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  AdaptiveBoxHolder(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 4),
-                                    color: AppColors.goalsCyan
-                                        .withValues(alpha: 0.15),
-                                    child: Text(
-                                      goal.category,
+                          return AdaptiveBoxHolder(
+                            margin: const EdgeInsets.only(bottom: 16),
+                            padding: const EdgeInsets.all(18),
+                            color: AppColors.cardBackground,
+                            border: Border.all(color: AppColors.border),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    AdaptiveBoxHolder(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 4),
+                                      color: AppColors.goalsCyan
+                                          .withValues(alpha: 0.15),
+                                      child: Text(
+                                        goal.category,
+                                        style: const TextStyle(
+                                          color: AppColors.goalsCyan,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    Row(
+                                      children: [
+                                        Text(
+                                          'Deadline: $formattedDeadline',
+                                          style: const TextStyle(
+                                            color: AppColors.textMuted,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        IconButton(
+                                          tooltip: 'Delete Goal',
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(),
+                                          icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                            color: AppColors.textMuted,
+                                          ),
+                                          onPressed: () => _runAction(
+                                            () => notifier.deleteGoal(goal.id),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  goal.title,
+                                  style: const TextStyle(
+                                    color: AppColors.textPrimary,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+
+                                // Progress bar
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      '${goal.completedUnits} / ${goal.totalUnits} ${goal.unitLabel}',
                                       style: const TextStyle(
-                                        color: AppColors.goalsCyan,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.textSecondary,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w500,
                                       ),
                                     ),
-                                  ),
-                                  Text(
-                                    'Deadline: $formattedDeadline',
-                                    style: const TextStyle(
-                                      color: AppColors.textMuted,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                goal.title,
-                                style: const TextStyle(
-                                  color: AppColors.textPrimary,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-
-                              // Progress bar
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    '${goal.completedUnits} / ${goal.totalUnits} ${goal.unitLabel}',
-                                    style: const TextStyle(
-                                      color: AppColors.textSecondary,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  Text(
-                                    '${(goal.progressPercentage * 100).toInt()}%',
-                                    style: const TextStyle(
-                                      color: AppColors.primary,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: LinearProgressIndicator(
-                                  value: goal.progressPercentage,
-                                  backgroundColor: AppColors.cardSecondary,
-                                  color: AppColors.primary,
-                                  minHeight: 8,
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    '${goal.remainingUnits} ${goal.unitLabel} remaining',
-                                    style: const TextStyle(
-                                      color: AppColors.textMuted,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.cardSecondary,
-                                      foregroundColor: AppColors.primaryLight,
-                                      elevation: 0,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                        side: const BorderSide(
-                                            color: AppColors.border),
+                                    Text(
+                                      '${(goal.progressPercentage * 100).toInt()}%',
+                                      style: const TextStyle(
+                                        color: AppColors.primary,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
                                       ),
                                     ),
-                                    onPressed: () {
-                                      notifier.incrementGoalProgress(goal.id);
-                                    },
-                                    icon: const Icon(Icons.add, size: 16),
-                                    label: const Text('Log Unit'),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: LinearProgressIndicator(
+                                    value: goal.progressPercentage,
+                                    backgroundColor: AppColors.cardSecondary,
+                                    color: goal.isCompleted
+                                        ? AppColors.success
+                                        : AppColors.primary,
+                                    minHeight: 8,
                                   ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+                                ),
+                                const SizedBox(height: 14),
+
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      goal.isCompleted
+                                          ? 'Completed!'
+                                          : '${goal.remainingUnits} ${goal.unitLabel} remaining',
+                                      style: TextStyle(
+                                        color: goal.isCompleted
+                                            ? AppColors.success
+                                            : AppColors.textMuted,
+                                        fontSize: 12,
+                                        fontWeight: goal.isCompleted
+                                            ? FontWeight.w600
+                                            : FontWeight.normal,
+                                      ),
+                                    ),
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor:
+                                            AppColors.cardSecondary,
+                                        foregroundColor: AppColors.primaryLight,
+                                        elevation: 0,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          side: const BorderSide(
+                                              color: AppColors.border),
+                                        ),
+                                      ),
+                                      onPressed: goal.isCompleted
+                                          ? null
+                                          : () => _runAction(
+                                                () => notifier
+                                                    .incrementGoalProgress(
+                                                        goal.id),
+                                              ),
+                                      icon: const Icon(Icons.add, size: 16),
+                                      label: const Text('Log Unit'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  void _showAddGoalDialog(BuildContext context, PerformanceNotifier notifier) {
-    final titleController = TextEditingController();
-    final categoryController = TextEditingController(text: 'General');
-    final totalController = TextEditingController(text: '10');
-    final unitController = TextEditingController(text: 'tasks');
+class _AddGoalDialog extends StatefulWidget {
+  final GoalTimeframe timeframe;
+  final Future<void> Function(Goal goal) onCreate;
 
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          backgroundColor: AppColors.cardBackground,
-          title: const Text('Add New Goal'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+  const _AddGoalDialog({
+    required this.timeframe,
+    required this.onCreate,
+  });
+
+  @override
+  State<_AddGoalDialog> createState() => _AddGoalDialogState();
+}
+
+class _AddGoalDialogState extends State<_AddGoalDialog> {
+  final _titleController = TextEditingController();
+  final _categoryController = TextEditingController(text: 'General');
+  final _totalController = TextEditingController(text: '10');
+  final _unitController = TextEditingController(text: 'tasks');
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _categoryController.dispose();
+    _totalController.dispose();
+    _unitController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final title = _titleController.text.trim();
+    final total = int.tryParse(_totalController.text.trim());
+    if (title.isEmpty) {
+      setState(() => _errorText = 'Please enter a goal title');
+      return;
+    }
+    if (total == null || total <= 0) {
+      setState(() => _errorText = 'Target count must be > 0');
+      return;
+    }
+
+    final newGoal = Goal(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      title: title,
+      category: _categoryController.text.trim().isEmpty
+          ? 'General'
+          : _categoryController.text.trim(),
+      completedUnits: 0,
+      totalUnits: total,
+      unitLabel: _unitController.text.trim().isEmpty
+          ? 'tasks'
+          : _unitController.text.trim(),
+      deadline: DateTime.now().add(const Duration(days: 30)),
+      timeframe: widget.timeframe,
+    );
+
+    Navigator.pop(context);
+    widget.onCreate(newGoal);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.cardBackground,
+      title: const Text('Add New Goal'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _titleController,
+              decoration: const InputDecoration(labelText: 'Goal Title'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _categoryController,
+              decoration: const InputDecoration(labelText: 'Category'),
+            ),
+            const SizedBox(height: 12),
+            Row(
               children: [
-                TextField(
-                  controller: titleController,
-                  decoration: const InputDecoration(labelText: 'Goal Title'),
+                Expanded(
+                  child: TextField(
+                    controller: _totalController,
+                    keyboardType: TextInputType.number,
+                    decoration:
+                        const InputDecoration(labelText: 'Target Count'),
+                  ),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: categoryController,
-                  decoration: const InputDecoration(labelText: 'Category'),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: totalController,
-                        keyboardType: TextInputType.number,
-                        decoration:
-                            const InputDecoration(labelText: 'Target Count'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        controller: unitController,
-                        decoration:
-                            const InputDecoration(labelText: 'Unit Label'),
-                      ),
-                    ),
-                  ],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: _unitController,
+                    decoration: const InputDecoration(labelText: 'Unit Label'),
+                  ),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
+            if (_errorText != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _errorText!,
+                style: const TextStyle(color: AppColors.danger, fontSize: 12),
               ),
-              onPressed: () {
-                if (titleController.text.isNotEmpty) {
-                  final newGoal = Goal(
-                    id: DateTime.now().millisecondsSinceEpoch.toString(),
-                    title: titleController.text,
-                    category: categoryController.text,
-                    completedUnits: 0,
-                    totalUnits: int.tryParse(totalController.text) ?? 10,
-                    unitLabel: unitController.text,
-                    deadline: DateTime.now().add(const Duration(days: 30)),
-                    timeframe: selectedTimeframe,
-                  );
-                  notifier.addGoal(newGoal);
-                  Navigator.pop(context);
-                }
-              },
-              child: const Text('Create Goal'),
-            ),
+            ],
           ],
-        );
-      },
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: _submit,
+          child: const Text('Create Goal'),
+        ),
+      ],
     );
   }
 }

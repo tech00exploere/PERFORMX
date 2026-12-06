@@ -1,0 +1,83 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestLoadConfig_Validation(t *testing.T) {
+	validSecret := strings.Repeat("a", MinJWTSecretLength)
+
+	t.Run("missing JWT_SECRET fails", func(t *testing.T) {
+		t.Setenv("JWT_SECRET", "")
+		t.Setenv("DB_PASSWORD", "secret")
+
+		if _, err := LoadConfig(); err == nil {
+			t.Fatal("expected error when JWT_SECRET is empty")
+		}
+	})
+
+	t.Run("short JWT_SECRET fails", func(t *testing.T) {
+		t.Setenv("JWT_SECRET", "too-short")
+		t.Setenv("DB_PASSWORD", "secret")
+
+		if _, err := LoadConfig(); err == nil {
+			t.Fatal("expected error when JWT_SECRET is shorter than minimum")
+		}
+	})
+
+	t.Run("missing DB_PASSWORD fails", func(t *testing.T) {
+		t.Setenv("JWT_SECRET", validSecret)
+		t.Setenv("DB_PASSWORD", "")
+
+		if _, err := LoadConfig(); err == nil {
+			t.Fatal("expected error when DB_PASSWORD is empty")
+		}
+	})
+
+	t.Run("invalid DB_SSLMODE fails", func(t *testing.T) {
+		t.Setenv("JWT_SECRET", validSecret)
+		t.Setenv("DB_PASSWORD", "secret")
+		t.Setenv("DB_SSLMODE", "bogus")
+
+		if _, err := LoadConfig(); err == nil {
+			t.Fatal("expected error for invalid DB_SSLMODE")
+		}
+	})
+
+	t.Run("invalid DB_CONNECT_TIMEOUT fails", func(t *testing.T) {
+		t.Setenv("JWT_SECRET", validSecret)
+		t.Setenv("DB_PASSWORD", "secret")
+		t.Setenv("DB_CONNECT_TIMEOUT", "-1")
+
+		if _, err := LoadConfig(); err == nil {
+			t.Fatal("expected error for negative DB_CONNECT_TIMEOUT")
+		}
+	})
+}
+
+func TestLoadConfig_DefaultsAndCORS(t *testing.T) {
+	validSecret := strings.Repeat("x", MinJWTSecretLength)
+	t.Setenv("JWT_SECRET", validSecret)
+	t.Setenv("DB_PASSWORD", "strong_db_password")
+	t.Setenv("DB_SSLMODE", "")
+	t.Setenv("DB_CONNECT_TIMEOUT", "")
+	t.Setenv("CORS_ALLOWED_ORIGINS", " http://localhost:3000 , , https://app.example.com ")
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if cfg.DBSSLMode != "require" {
+		t.Fatalf("expected default DBSSLMode 'require', got %q", cfg.DBSSLMode)
+	}
+	if cfg.DBConnectTimeout != 5 {
+		t.Fatalf("expected default DBConnectTimeout 5, got %d", cfg.DBConnectTimeout)
+	}
+	if len(cfg.CORSAllowedOrigins) != 2 ||
+		cfg.CORSAllowedOrigins[0] != "http://localhost:3000" ||
+		cfg.CORSAllowedOrigins[1] != "https://app.example.com" {
+		t.Fatalf("unexpected CORSAllowedOrigins: %#v", cfg.CORSAllowedOrigins)
+	}
+}

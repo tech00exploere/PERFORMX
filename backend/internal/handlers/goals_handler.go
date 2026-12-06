@@ -1,60 +1,55 @@
 package handlers
 
 import (
+	"errors"
+	"io"
 	"net/http"
-	"time"
+	"strconv"
+	"strings"
 
-	"performax/backend/internal/database"
+	"performax/backend/internal/middleware"
 	"performax/backend/internal/models"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
-type GoalsHandler struct{}
+type GoalsHandler struct {
+	db *gorm.DB
+}
 
-func NewGoalsHandler() *GoalsHandler {
-	return &GoalsHandler{}
+func NewGoalsHandler(db *gorm.DB) *GoalsHandler {
+	return &GoalsHandler{db: db}
 }
 
 func (h *GoalsHandler) GetGoals(c *gin.Context) {
-	userID := c.MustGet("user_id").(uint)
+	userID, ok := middleware.UserIDFromContext(c)
+	if !ok {
+		return
+	}
+	if h.db == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
+		return
+	}
 
-	var goals []models.Goal
-	if database.DB != nil {
-		database.DB.Where("user_id = ?", userID).Find(&goals)
-	} else {
-		// Mock Data response if DB is offline
-		goals = []models.Goal{
-			{
-				ID:             1,
-				UserID:         userID,
-				Title:          "Complete 50 DSA problems",
-				Category:       "Coding",
-				CompletedUnits: 32,
-				TotalUnits:     50,
-				UnitLabel:      "problems",
-				Deadline:       time.Now().AddDate(0, 0, 18),
-				Timeframe:      "monthly",
-			},
-			{
-				ID:             2,
-				UserID:         userID,
-				Title:          "Learn Flutter & Riverpod",
-				Category:       "Skill",
-				CompletedUnits: 8,
-				TotalUnits:     20,
-				UnitLabel:      "topics",
-				Deadline:       time.Now().AddDate(0, 0, 10),
-				Timeframe:      "monthly",
-			},
-		}
+	goals := make([]models.Goal, 0)
+	if err := h.db.Where("user_id = ?", userID).Find(&goals).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch goals"})
+		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"goals": goals})
 }
 
 func (h *GoalsHandler) CreateGoal(c *gin.Context) {
-	userID := c.MustGet("user_id").(uint)
+	userID, ok := middleware.UserIDFromContext(c)
+	if !ok {
+		return
+	}
+	if h.db == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
+		return
+	}
 
 	var req models.CreateGoalRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -62,57 +57,131 @@ func (h *GoalsHandler) CreateGoal(c *gin.Context) {
 		return
 	}
 
-	timeframe := req.Timeframe
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Title cannot be blank"})
+		return
+	}
+
+	category := strings.TrimSpace(req.Category)
+	if category == "" {
+		category = "General"
+	}
+
+	unitLabel := strings.TrimSpace(req.UnitLabel)
+	if unitLabel == "" {
+		unitLabel = "tasks"
+	}
+
+	timeframe := strings.ToLower(strings.TrimSpace(req.Timeframe))
 	if timeframe == "" {
 		timeframe = "monthly"
+	}
+	switch timeframe {
+	case "daily", "weekly", "monthly", "yearly":
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid timeframe: must be daily, weekly, monthly, or yearly"})
+		return
 	}
 
 	goal := models.Goal{
 		UserID:         userID,
-		Title:          req.Title,
-		Category:       req.Category,
+		Title:          title,
+		Category:       category,
 		CompletedUnits: 0,
 		TotalUnits:     req.TotalUnits,
-		UnitLabel:      req.UnitLabel,
+		UnitLabel:      unitLabel,
 		Deadline:       req.Deadline,
 		Timeframe:      timeframe,
 	}
 
-	if database.DB != nil {
-		if err := database.DB.Create(&goal).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create goal"})
-			return
-		}
-	} else {
-		goal.ID = uint(time.Now().Unix())
+	if err := h.db.Create(&goal).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create goal"})
+		return
 	}
 
 	c.JSON(http.StatusCreated, goal)
 }
 
 func (h *GoalsHandler) IncrementProgress(c *gin.Context) {
-	userID := c.MustGet("user_id").(uint)
-	goalID := c.Param("id")
+	userID, ok := middleware.UserIDFromContext(c)
+	if !ok {
+		return
+	}
+	if h.db == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
+		return
+	}
+
+	goalID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || goalID == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid goal ID"})
+		return
+	}
+
+	incrementBy := 1
+	var req models.UpdateGoalProgressRequest
+	if bindErr := c.ShouldBindJSON(&req); bindErr != nil && !errors.Is(bindErr, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": bindErr.Error()})
+		return
+	}
+	if req.IncrementBy < 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "increment_by cannot be negative"})
+		return
+	}
+	if req.IncrementBy > 0 {
+		incrementBy = req.IncrementBy
+	}
 
 	var goal models.Goal
-	if database.DB != nil {
-		if err := database.DB.Where("id = ? AND user_id = ?", goalID, userID).First(&goal).Error; err != nil {
+	if err := h.db.Where("id = ? AND user_id = ?", uint(goalID), userID).First(&goal).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Goal not found"})
 			return
 		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load goal"})
+		return
+	}
 
-		goal.CompletedUnits += 1
-		if goal.CompletedUnits >= goal.TotalUnits {
-			goal.CompletedUnits = goal.TotalUnits
-			goal.IsCompleted = true
-		}
+	goal.CompletedUnits += incrementBy
+	if goal.CompletedUnits >= goal.TotalUnits {
+		goal.CompletedUnits = goal.TotalUnits
+		goal.IsCompleted = true
+	}
 
-		database.DB.Save(&goal)
-	} else {
-		goal.ID = 1
-		goal.CompletedUnits = 33
-		goal.TotalUnits = 50
+	if err := h.db.Save(&goal).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update goal"})
+		return
 	}
 
 	c.JSON(http.StatusOK, goal)
+}
+
+func (h *GoalsHandler) DeleteGoal(c *gin.Context) {
+	userID, ok := middleware.UserIDFromContext(c)
+	if !ok {
+		return
+	}
+	if h.db == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
+		return
+	}
+
+	goalID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || goalID == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid goal ID"})
+		return
+	}
+
+	res := h.db.Where("id = ? AND user_id = ?", uint(goalID), userID).Delete(&models.Goal{})
+	if res.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete goal"})
+		return
+	}
+	if res.RowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Goal not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Goal deleted", "id": uint(goalID)})
 }

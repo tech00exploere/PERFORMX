@@ -1,10 +1,12 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/adaptive_box_holder.dart';
 import '../models/tracker.dart';
 import '../models/tracker_entry.dart';
 
-class TrackerCard extends StatelessWidget {
+class TrackerCard extends StatefulWidget {
   final Tracker tracker;
   final DailyOccurrence? occurrence;
   final VoidCallback? onCheckIn;
@@ -21,56 +23,119 @@ class TrackerCard extends StatelessWidget {
   });
 
   @override
+  State<TrackerCard> createState() => _TrackerCardState();
+}
+
+class _TrackerCardState extends State<TrackerCard> {
+  Timer? _liveTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncLiveTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant TrackerCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.occurrence?.hasOpenCheckIn !=
+        widget.occurrence?.hasOpenCheckIn) {
+      _syncLiveTimer();
+    }
+  }
+
+  @override
+  void dispose() {
+    _liveTimer?.cancel();
+    super.dispose();
+  }
+
+  void _syncLiveTimer() {
+    final isCheckedIn = widget.occurrence?.hasOpenCheckIn ?? false;
+    if (isCheckedIn && _liveTimer == null) {
+      _liveTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) {
+          setState(() {});
+        }
+      });
+    } else if (!isCheckedIn && _liveTimer != null) {
+      _liveTimer?.cancel();
+      _liveTimer = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final tracker = widget.tracker;
+    final occurrence = widget.occurrence;
     final isHabit = tracker.type == TrackerType.habit;
     final status = occurrence?.status ?? TrackAttendanceStatus.pending;
 
-    Color statusColor;
-    String statusLabel;
-    IconData statusIcon;
+    final Color statusColor;
+    final String statusLabel;
+    final IconData statusIcon;
 
     switch (status) {
       case TrackAttendanceStatus.present:
         statusColor = AppColors.success;
         statusLabel = isHabit ? 'Completed' : 'Present';
         statusIcon = Icons.check_circle_rounded;
-        break;
       case TrackAttendanceStatus.late:
         statusColor = AppColors.warning;
         statusLabel = 'Late';
         statusIcon = Icons.access_time_filled_rounded;
-        break;
       case TrackAttendanceStatus.absent:
         statusColor = AppColors.danger;
         statusLabel = 'Missed';
         statusIcon = Icons.cancel_rounded;
-        break;
       case TrackAttendanceStatus.excused:
         statusColor = AppColors.focusPurple;
         statusLabel = 'Excused';
         statusIcon = Icons.info_rounded;
-        break;
       case TrackAttendanceStatus.pending:
-      default:
         statusColor = AppColors.attendanceOrange;
         statusLabel = 'Pending';
         statusIcon = Icons.schedule_rounded;
-        break;
     }
 
-    final measured = (occurrence?.entries.isNotEmpty ?? false)
-        ? occurrence!.entries.first.measuredValue
-        : 0.0;
+    final measured = occurrence?.totalMeasuredValue ?? 0.0;
     final progressRatio = tracker.targetQuantity > 0
         ? (measured / tracker.targetQuantity).clamp(0.0, 1.0)
         : 0.0;
+    final isCheckedIn = occurrence?.hasOpenCheckIn ?? false;
+
+    String? timeSummary;
+    if (!isHabit && (occurrence?.entries.isNotEmpty ?? false)) {
+      for (final entry in occurrence!.entries.reversed) {
+        if (entry.checkInTime != null) {
+          final inLocal = entry.checkInTime!.toLocal();
+          final inStr = DateFormat('HH:mm').format(inLocal);
+          if (entry.checkOutTime != null) {
+            final outStr =
+                DateFormat('HH:mm').format(entry.checkOutTime!.toLocal());
+            timeSummary = 'Checked in $inStr • Out $outStr';
+          } else {
+            final elapsed = DateTime.now().difference(inLocal);
+            final totalSec = elapsed.isNegative ? 0 : elapsed.inSeconds;
+            final hrs = totalSec ~/ 3600;
+            final mins = (totalSec % 3600) ~/ 60;
+            final secs = totalSec % 60;
+            final elapsedLabel = hrs > 0
+                ? '${hrs}h ${mins.toString().padLeft(2, '0')}m'
+                : '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+            timeSummary = 'Checked in at $inStr • Live $elapsedLabel';
+          }
+          break;
+        }
+      }
+    }
 
     return AdaptiveBoxHolder(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       color: AppColors.cardBackground,
       border: Border.all(color: AppColors.border),
-      onTap: onTap,
+      onTap: widget.onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -142,7 +207,7 @@ class TrackerCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Progress: ${measured.toInt()} / ${tracker.targetQuantity.toInt()} ${tracker.habitUnit.name}',
+                  'Progress: ${_formatNumber(measured)} / ${_formatNumber(tracker.targetQuantity)} ${tracker.habitUnit.name}',
                   style: const TextStyle(
                     color: AppColors.textSecondary,
                     fontSize: 12,
@@ -170,29 +235,49 @@ class TrackerCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
+          ] else if (timeSummary != null) ...[
+            Text(
+              timeSummary,
+              style: TextStyle(
+                color: isCheckedIn ? AppColors.success : AppColors.textSecondary,
+                fontSize: 12,
+                fontWeight: isCheckedIn ? FontWeight.w600 : FontWeight.normal,
+              ),
+            ),
+            const SizedBox(height: 10),
           ],
 
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              if (!isHabit && onCheckIn != null)
+              if (!isHabit && widget.onCheckIn != null)
                 AdaptiveBoxHolder(
-                  onTap: onCheckIn,
+                  onTap: widget.onCheckIn,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  color: AppColors.primary.withValues(alpha: 0.15),
+                  color: (isCheckedIn ? AppColors.warning : AppColors.primary)
+                      .withValues(alpha: 0.15),
                   border: Border.all(
-                      color: AppColors.primary.withValues(alpha: 0.4)),
-                  child: const Row(
+                      color:
+                          (isCheckedIn ? AppColors.warning : AppColors.primary)
+                              .withValues(alpha: 0.4)),
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.login_rounded,
-                          color: AppColors.primary, size: 14),
-                      SizedBox(width: 6),
+                      Icon(
+                        isCheckedIn ? Icons.logout_rounded : Icons.login_rounded,
+                        color: isCheckedIn
+                            ? AppColors.warning
+                            : AppColors.primary,
+                        size: 14,
+                      ),
+                      const SizedBox(width: 6),
                       Text(
-                        'Check-In / Out',
+                        isCheckedIn ? 'Check Out / Edit' : 'Check-In / Out',
                         style: TextStyle(
-                          color: AppColors.primary,
+                          color: isCheckedIn
+                              ? AppColors.warning
+                              : AppColors.primary,
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
                         ),
@@ -200,9 +285,9 @@ class TrackerCard extends StatelessWidget {
                     ],
                   ),
                 ),
-              if (isHabit && onLogProgress != null)
+              if (isHabit && widget.onLogProgress != null)
                 AdaptiveBoxHolder(
-                  onTap: onLogProgress,
+                  onTap: widget.onLogProgress,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   color: AppColors.success.withValues(alpha: 0.15),
@@ -230,5 +315,11 @@ class TrackerCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  String _formatNumber(double val) {
+    return val == val.roundToDouble()
+        ? val.toInt().toString()
+        : val.toStringAsFixed(1);
   }
 }

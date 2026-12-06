@@ -2,6 +2,8 @@ package main
 
 import (
 	"log"
+	"time"
+	_ "time/tzdata"
 
 	"performax/backend/internal/config"
 	"performax/backend/internal/database"
@@ -9,15 +11,19 @@ import (
 )
 
 func main() {
-	cfg := config.LoadConfig()
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		log.Fatalf("Invalid configuration: %v", err)
+	}
 
-	// Connect to Database
-	database.ConnectDB(cfg)
+	db, err := database.ConnectDBWithRetry(cfg, 5, 2*time.Second)
+	if err != nil {
+		log.Fatalf("Database initialization failed: %v", err)
+	}
 
-	// Router setup
-	r := router.SetupRouter(cfg)
+	r := router.SetupRouter(cfg, db)
 
-	log.Printf("🚀 PERFORMX Go REST API running on port :%s", cfg.Port)
+	log.Printf("PERFORMX Go REST API running on port :%s", cfg.Port)
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatalf("Failed to start server: %v", err)
 	}
