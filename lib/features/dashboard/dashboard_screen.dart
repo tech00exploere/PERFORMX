@@ -60,6 +60,12 @@ class DashboardScreen extends ConsumerWidget {
         ),
         actions: [
           IconButton(
+            tooltip: 'AI Growth Coach',
+            onPressed: () => context.push('/ai-coach'),
+            icon: const Icon(Icons.auto_awesome_rounded),
+            color: AppColors.primary,
+          ),
+          IconButton(
             tooltip: authState.isAuthenticated ? 'Sync Status' : 'Sign In',
             onPressed: () =>
                 context.push(authState.isAuthenticated ? '/profile' : '/auth'),
@@ -110,6 +116,68 @@ class DashboardScreen extends ConsumerWidget {
                 statusText: todayScore.statusText,
                 completedTargets: todayScore.completedTargets,
                 totalTargets: todayScore.totalTargets,
+              ),
+              const SizedBox(height: 16),
+
+              // RAG AI Coach Callout Banner
+              AdaptiveBoxHolder(
+                onTap: () => context.push('/ai-coach'),
+                padding: const EdgeInsets.all(14),
+                gradient: LinearGradient(
+                  colors: [
+                    AppColors.focusPurple.withValues(alpha: 0.25),
+                    AppColors.cardBackground,
+                  ],
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                ),
+                border: Border.all(
+                  color: AppColors.focusPurple.withValues(alpha: 0.4),
+                ),
+                child: Row(
+                  children: [
+                    AdaptiveBoxHolder(
+                      width: 40,
+                      height: 40,
+                      color: AppColors.focusPurple,
+                      child: const Center(
+                        child: Icon(
+                          Icons.psychology_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'AI Performance & Growth Agent',
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'RAG-analyzed guidance for day-to-day work & goals',
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.focusPurple,
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 20),
 

@@ -1,0 +1,336 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/adaptive_box_holder.dart';
+import '../models/ai_message.dart';
+import '../providers/ai_agent_provider.dart';
+
+class AICoachScreen extends ConsumerStatefulWidget {
+  const AICoachScreen({super.key});
+
+  @override
+  ConsumerState<AICoachScreen> createState() => _AICoachScreenState();
+}
+
+class _AICoachScreenState extends ConsumerState<AICoachScreen> {
+  final _inputController = TextEditingController();
+  final _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _inputController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _sendMessage(String text) {
+    if (text.trim().isEmpty) return;
+    _inputController.clear();
+    ref.read(aiAgentProvider.notifier).sendQuery(text);
+    _scrollToBottom();
+  }
+
+  void _scrollToBottom() {
+    Future.delayed(const Duration(milliseconds: 100), () {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(aiAgentProvider);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Row(
+          children: [
+            Icon(Icons.auto_awesome_rounded, color: AppColors.primary, size: 20),
+            SizedBox(width: 8),
+            Text('AI Growth & Performance Coach'),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Clear Conversation',
+            icon: const Icon(Icons.refresh_rounded),
+            color: AppColors.textMuted,
+            onPressed: () {
+              ref.read(aiAgentProvider.notifier).clearConversation();
+            },
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          // RAG Context Banner
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: const BoxDecoration(
+              color: AppColors.cardBackground,
+              border: Border(
+                bottom: BorderSide(color: AppColors.border),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.psychology_outlined,
+                  color: AppColors.goalsCyan,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'RAG Active: Context synced with your Goals, Focus & Track logs',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                AdaptiveBoxHolder(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  color: AppColors.success.withValues(alpha: 0.15),
+                  child: const Text(
+                    'LIVE',
+                    style: TextStyle(
+                      color: AppColors.success,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Messages List
+          Expanded(
+            child: ListView.builder(
+              controller: _scrollController,
+              padding: const EdgeInsets.all(16),
+              itemCount: state.messages.length + (state.isLoading ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (index < state.messages.length) {
+                  final msg = state.messages[index];
+                  return _ChatMessageBubble(message: msg);
+                } else {
+                  return const _AILoadingBubble();
+                }
+              },
+            ),
+          ),
+
+          // Quick Prompt Suggestions
+          if (state.activeSuggestions.isNotEmpty)
+            Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                itemCount: state.activeSuggestions.length,
+                itemBuilder: (context, index) {
+                  final suggestion = state.activeSuggestions[index];
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8.0),
+                    child: ActionChip(
+                      backgroundColor: AppColors.cardBackground,
+                      side: const BorderSide(color: AppColors.border),
+                      label: Text(
+                        suggestion,
+                        style: const TextStyle(
+                          color: AppColors.primaryLight,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      onPressed: () => _sendMessage(suggestion),
+                    ),
+                  );
+                },
+              ),
+            ),
+
+          const SizedBox(height: 8),
+
+          // Chat Input Bar
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: const BoxDecoration(
+              color: AppColors.cardBackground,
+              border: Border(
+                top: BorderSide(color: AppColors.border),
+              ),
+            ),
+            child: SafeArea(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _inputController,
+                      style: const TextStyle(color: AppColors.textPrimary),
+                      decoration: const InputDecoration(
+                        hintText: 'Ask your AI Coach for growth guidance...',
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                      ),
+                      onSubmitted: _sendMessage,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  AdaptiveBoxHolder(
+                    width: 44,
+                    height: 44,
+                    color: AppColors.primary,
+                    onTap: () => _sendMessage(_inputController.text),
+                    child: const Center(
+                      child: Icon(
+                        Icons.send_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChatMessageBubble extends StatelessWidget {
+  final AIMessage message;
+
+  const _ChatMessageBubble({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final timeStr = DateFormat('hh:mm a').format(message.timestamp);
+
+    return Align(
+      alignment:
+          message.isUser ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.of(context).size.width * 0.82,
+        ),
+        child: Column(
+          crossAxisAlignment: message.isUser
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          children: [
+            AdaptiveBoxHolder(
+              padding: const EdgeInsets.all(14),
+              color: message.isUser
+                  ? AppColors.primary
+                  : AppColors.cardBackground,
+              border: Border.all(
+                color: message.isUser ? AppColors.primary : AppColors.border,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    message.text,
+                    style: TextStyle(
+                      color: message.isUser
+                          ? Colors.white
+                          : AppColors.textPrimary,
+                      fontSize: 13,
+                      height: 1.4,
+                    ),
+                  ),
+                  if (!message.isUser && message.contextSources.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      children: message.contextSources.map((source) {
+                        return AdaptiveBoxHolder(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          color: AppColors.focusPurple.withValues(alpha: 0.15),
+                          child: Text(
+                            '📍 $source',
+                            style: const TextStyle(
+                              color: AppColors.focusPurple,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              timeStr,
+              style: const TextStyle(
+                color: AppColors.textMuted,
+                fontSize: 10,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AILoadingBubble extends StatelessWidget {
+  const _AILoadingBubble();
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        child: AdaptiveBoxHolder(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          color: AppColors.cardBackground,
+          border: Border.all(color: AppColors.border),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              SizedBox(width: 10),
+              Text(
+                'AI Agent synthesizing RAG advice...',
+                style: TextStyle(
+                  color: AppColors.textMuted,
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

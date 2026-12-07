@@ -8,6 +8,7 @@ import '../../features/track/screens/habit_management_screen.dart';
 import '../../features/track/screens/create_tracker_screen.dart';
 import '../../features/track/screens/calendar_history_screen.dart';
 import '../../features/track/screens/tracker_details_screen.dart';
+import '../../features/ai_agent/screens/ai_coach_screen.dart';
 
 final appRouter = GoRouter(
   initialLocation: '/',
@@ -50,6 +51,10 @@ final appRouter = GoRouter(
         final id = state.pathParameters['id'] ?? '1';
         return TrackerDetailsScreen(trackerId: id);
       },
+    ),
+    GoRoute(
+      path: '/ai-coach',
+      builder: (context, state) => const AICoachScreen(),
     ),
   ],
 );

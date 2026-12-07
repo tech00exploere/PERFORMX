@@ -59,6 +59,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	attendanceHandler := handlers.NewAttendanceHandler(db)
 	analyticsHandler := handlers.NewAnalyticsHandler(db)
 	trackHandler := handlers.NewTrackHandler(db)
+	aiAgentHandler := handlers.NewAIAgentHandler(db)
 
 	// Public Routes
 	api := r.Group("/api/v1")
@@ -98,6 +99,13 @@ func SetupRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 				track.POST("/checkin", trackHandler.CheckInCheckOut)
 				track.GET("/summary", trackHandler.GetTrackSummary)
 				track.GET("/history", trackHandler.GetTrackerHistory)
+			}
+
+			// RAG AI Performance & Growth Agent
+			ai := protected.Group("/ai")
+			{
+				ai.POST("/agent", aiAgentHandler.QueryAgent)
+				ai.GET("/context", aiAgentHandler.GetRAGContext)
 			}
 
 			// Analytics & Performance Score

@@ -40,4 +40,8 @@ class ApiEndpoints {
 
   // Analytics
   static const String analyticsSummary = '/analytics/summary';
+
+  // RAG AI Agent
+  static const String aiAgent = '/ai/agent';
+  static const String aiContext = '/ai/context';
 }
