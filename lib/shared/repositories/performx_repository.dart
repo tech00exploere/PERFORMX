@@ -147,9 +147,7 @@ class PerformxRepository {
       return _localStorage.getCachedGoals();
     }
 
-    final initial = _starterGoals();
-    await _localStorage.cacheGoals(initial);
-    return initial;
+    return [];
   }
 
   Future<Goal> createGoal(Goal goal) async {
@@ -306,9 +304,7 @@ class PerformxRepository {
       return _localStorage.getCachedFocusSessions();
     }
 
-    final initial = _starterFocusSessions();
-    await _localStorage.cacheFocusSessions(initial);
-    return initial;
+    return [];
   }
 
   Future<FocusSession> logFocusSession(FocusSession session) async {

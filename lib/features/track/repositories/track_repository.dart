@@ -204,9 +204,7 @@ class TrackRepository {
       return cached.map((c) => Tracker.fromJson(c)).toList();
     }
 
-    final mocks = _getMockTrackers();
-    await _localStorage.cacheTrackers(mocks.map((t) => t.toJson()).toList());
-    return mocks;
+    return [];
   }
 
   Future<bool> createTracker(
@@ -429,10 +427,7 @@ class TrackRepository {
       return generated;
     }
 
-    final mocks = _getMockOccurrences();
-    await _localStorage
-        .cacheTodayOccurrences(mocks.map((o) => o.toJson()).toList());
-    return mocks;
+    return [];
   }
 
   Future<bool> logActivityEntry(
