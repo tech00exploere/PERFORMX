@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
@@ -130,6 +131,42 @@ class AuthNotifier extends Notifier<AuthState> {
       ApiEndpoints.signup,
       {'name': name.trim(), 'email': email.trim(), 'password': password},
     );
+  }
+
+  Future<bool> signInWithGoogle() async {
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final googleSignIn = GoogleSignIn(
+        scopes: ['email', 'profile'],
+      );
+      final googleUser = await googleSignIn.signIn();
+      if (googleUser == null) {
+        state = state.copyWith(isLoading: false);
+        return false;
+      }
+
+      final googleAuth = await googleUser.authentication;
+      final idToken = googleAuth.idToken;
+
+      if (idToken == null || idToken.isEmpty) {
+        state = state.copyWith(
+          isLoading: false,
+          errorMessage: 'Failed to obtain Google ID token',
+        );
+        return false;
+      }
+
+      return await _authenticate(
+        ApiEndpoints.googleAuth,
+        {'id_token': idToken},
+      );
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: 'Google Sign-In failed: $e',
+      );
+      return false;
+    }
   }
 
   Future<bool> _authenticate(String endpoint, Map<String, dynamic> payload) async {

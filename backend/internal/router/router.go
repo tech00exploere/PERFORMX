@@ -68,6 +68,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		{
 			auth.POST("/signup", authHandler.Signup)
 			auth.POST("/login", authHandler.Login)
+			auth.POST("/google", authHandler.GoogleAuth)
 		}
 
 		// Protected Routes

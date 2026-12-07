@@ -26,6 +26,7 @@ type Config struct {
 	GeminiAPIKey       string
 	GoogleProjectID    string
 	GoogleProjectName  string
+	GoogleWebClientID  string
 }
 
 func LoadConfig() (*Config, error) {
@@ -71,6 +72,7 @@ func LoadConfig() (*Config, error) {
 		GeminiAPIKey:       getEnv("GEMINI_API_KEY", ""),
 		GoogleProjectID:    getEnv("GOOGLE_PROJECT_ID", "758111098264"),
 		GoogleProjectName:  getEnv("GOOGLE_PROJECT_NAME", "performx"),
+		GoogleWebClientID:  getEnv("GOOGLE_WEB_CLIENT_ID", ""),
 	}, nil
 }
 

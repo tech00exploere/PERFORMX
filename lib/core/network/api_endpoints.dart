@@ -17,6 +17,7 @@ class ApiEndpoints {
   // Auth
   static const String signup = '/auth/signup';
   static const String login = '/auth/login';
+  static const String googleAuth = '/auth/google';
 
   // Goals
   static const String goals = '/goals';
