@@ -21,7 +21,20 @@ class TrackLocalStorageService {
     final str = prefs.getString(_keyTrackers);
     if (str != null) {
       final List decoded = jsonDecode(str);
-      return decoded.cast<Map<String, dynamic>>();
+      final filtered = decoded
+          .cast<Map<String, dynamic>>()
+          .where((t) =>
+              t['id'] != '1' &&
+              t['id'] != '2' &&
+              t['id'] != '3' &&
+              t['name'] != 'Morning Gym & Fitness' &&
+              t['name'] != 'Software Architecture Class' &&
+              t['name'] != 'Daily DSA Practice')
+          .toList();
+      if (filtered.length != decoded.length) {
+        await cacheTrackers(filtered);
+      }
+      return filtered;
     }
     return [];
   }
@@ -42,7 +55,20 @@ class TrackLocalStorageService {
     final str = prefs.getString(_keyTodayOccurrences);
     if (str != null) {
       final List decoded = jsonDecode(str);
-      return decoded.cast<Map<String, dynamic>>();
+      final filtered = decoded
+          .cast<Map<String, dynamic>>()
+          .where((o) =>
+              o['id'] != 'occ1' &&
+              o['id'] != 'occ2' &&
+              o['id'] != 'occ3' &&
+              o['tracker_id'] != '1' &&
+              o['tracker_id'] != '2' &&
+              o['tracker_id'] != '3')
+          .toList();
+      if (filtered.length != decoded.length) {
+        await cacheTodayOccurrences(filtered);
+      }
+      return filtered;
     }
     return [];
   }

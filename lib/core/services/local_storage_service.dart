@@ -38,9 +38,20 @@ class LocalStorageService {
     final raw = prefs.getString(_keyGoals);
     if (raw == null || raw.isEmpty) return [];
     final decoded = jsonDecode(raw) as List;
-    return decoded
+    final goals = decoded
         .map((e) => Goal.fromJson(e as Map<String, dynamic>))
+        .where((g) =>
+            g.id != '1' &&
+            g.id != '2' &&
+            g.id != '3' &&
+            !g.title.contains('Complete 50 DSA') &&
+            !g.title.contains('Learn Flutter & Riverpod') &&
+            !g.title.contains('Daily Gym & Workout'))
         .toList();
+    if (goals.length != decoded.length) {
+      await cacheGoals(goals);
+    }
+    return goals;
   }
 
   Future<bool> hasCachedFocusSessions() async {
@@ -61,9 +72,18 @@ class LocalStorageService {
     final raw = prefs.getString(_keyFocusSessions);
     if (raw == null || raw.isEmpty) return [];
     final decoded = jsonDecode(raw) as List;
-    return decoded
+    final sessions = decoded
         .map((e) => FocusSession.fromJson(e as Map<String, dynamic>))
+        .where((s) =>
+            s.id != 'fs1' &&
+            s.id != 'fs2' &&
+            !s.tagOrGoal.contains('Learning Flutter') &&
+            !s.tagOrGoal.contains('DSA Array & Strings'))
         .toList();
+    if (sessions.length != decoded.length) {
+      await cacheFocusSessions(sessions);
+    }
+    return sessions;
   }
 
   Future<void> saveDailyReview(
