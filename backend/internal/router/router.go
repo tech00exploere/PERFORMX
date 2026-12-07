@@ -59,7 +59,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	attendanceHandler := handlers.NewAttendanceHandler(db)
 	analyticsHandler := handlers.NewAnalyticsHandler(db)
 	trackHandler := handlers.NewTrackHandler(db)
-	aiAgentHandler := handlers.NewAIAgentHandler(db)
+	aiAgentHandler := handlers.NewAIAgentHandler(cfg, db)
 
 	// Public Routes
 	api := r.Group("/api/v1")

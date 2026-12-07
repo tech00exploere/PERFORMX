@@ -13,7 +13,7 @@ import (
 func TestAIAgentDBUnavailable(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	handler := NewAIAgentHandler(nil)
+	handler := NewAIAgentHandler(nil, nil)
 
 	r.Use(func(c *gin.Context) {
 		c.Set("user_id", uint(1))
@@ -36,7 +36,7 @@ func TestAIAgentDBUnavailable(t *testing.T) {
 func TestAIAgentBlankQueryValidation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	handler := NewAIAgentHandler(nil)
+	handler := NewAIAgentHandler(nil, nil)
 
 	r.Use(func(c *gin.Context) {
 		c.Set("user_id", uint(1))

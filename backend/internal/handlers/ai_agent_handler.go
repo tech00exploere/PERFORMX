@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"performax/backend/internal/config"
 	"performax/backend/internal/middleware"
 	"performax/backend/internal/models"
 
@@ -18,11 +19,12 @@ import (
 )
 
 type AIAgentHandler struct {
-	db *gorm.DB
+	cfg *config.Config
+	db  *gorm.DB
 }
 
-func NewAIAgentHandler(db *gorm.DB) *AIAgentHandler {
-	return &AIAgentHandler{db: db}
+func NewAIAgentHandler(cfg *config.Config, db *gorm.DB) *AIAgentHandler {
+	return &AIAgentHandler{cfg: cfg, db: db}
 }
 
 // QueryAgent processes user questions with RAG context retrieval

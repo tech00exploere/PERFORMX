@@ -23,6 +23,9 @@ type Config struct {
 	CORSAllowedOrigins []string
 	RedisHost          string
 	RedisPort          string
+	GeminiAPIKey       string
+	GoogleProjectID    string
+	GoogleProjectName  string
 }
 
 func LoadConfig() (*Config, error) {
@@ -65,6 +68,9 @@ func LoadConfig() (*Config, error) {
 		CORSAllowedOrigins: parseCSV(os.Getenv("CORS_ALLOWED_ORIGINS")),
 		RedisHost:          getEnv("REDIS_HOST", "localhost"),
 		RedisPort:          getEnv("REDIS_PORT", "6379"),
+		GeminiAPIKey:       getEnv("GEMINI_API_KEY", ""),
+		GoogleProjectID:    getEnv("GOOGLE_PROJECT_ID", "758111098264"),
+		GoogleProjectName:  getEnv("GOOGLE_PROJECT_NAME", "performx"),
 	}, nil
 }
 
