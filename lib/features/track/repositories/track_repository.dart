@@ -201,7 +201,17 @@ class TrackRepository {
 
     if (await _localStorage.hasCachedTrackers()) {
       final cached = await _localStorage.getCachedTrackers();
-      return cached.map((c) => Tracker.fromJson(c)).toList();
+      final list = cached.map((c) => Tracker.fromJson(c)).where((t) =>
+          t.id != '1' &&
+          t.id != '2' &&
+          t.id != '3' &&
+          !t.name.contains('Morning Gym') &&
+          !t.name.contains('Software Architecture') &&
+          !t.name.contains('Daily DSA')).toList();
+      if (list.length != cached.length) {
+        await _localStorage.cacheTrackers(list.map((t) => t.toJson()).toList());
+      }
+      return list;
     }
 
     return [];
@@ -760,109 +770,5 @@ class TrackRepository {
       occurrences: filtered,
       summary: TrackHistorySummary.fromOccurrences(filtered),
     );
-  }
-
-  List<Tracker> _getMockTrackers() {
-    return [
-      Tracker(
-        id: '1',
-        name: 'Morning Gym & Fitness',
-        category: 'Health',
-        type: TrackerType.habit,
-        habitUnit: HabitUnit.minutes,
-        targetQuantity: 45,
-        iconName: 'fitness',
-        schedules: [
-          RecurringSchedule(
-            id: 's1',
-            trackerId: '1',
-            weekdays: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'],
-            startTime: '07:00',
-            endTime: '08:00',
-          ),
-        ],
-      ),
-      Tracker(
-        id: '2',
-        name: 'Software Architecture Class',
-        category: 'Education',
-        type: TrackerType.attendance,
-        iconName: 'school',
-        schedules: [
-          RecurringSchedule(
-            id: 's2',
-            trackerId: '2',
-            weekdays: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'],
-            startTime: '10:00',
-            endTime: '11:30',
-          ),
-        ],
-      ),
-      Tracker(
-        id: '3',
-        name: 'Daily DSA Practice',
-        category: 'Skill',
-        type: TrackerType.habit,
-        habitUnit: HabitUnit.count,
-        targetQuantity: 3,
-        iconName: 'code',
-        schedules: [
-          RecurringSchedule(
-            id: 's3',
-            trackerId: '3',
-            weekdays: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'],
-            startTime: '14:00',
-            endTime: '15:30',
-          ),
-        ],
-      ),
-    ];
-  }
-
-  List<DailyOccurrence> _getMockOccurrences() {
-    final today = _todayDateStr();
-    return [
-      DailyOccurrence(
-        id: 'occ1',
-        trackerId: '1',
-        scheduleId: 's1',
-        occurrenceDate: today,
-        status: TrackAttendanceStatus.present,
-        entries: [
-          ActivityEntry(
-            id: 'e1',
-            occurrenceId: 'occ1',
-            measuredValue: 45,
-            checkInTime: DateTime.now().subtract(const Duration(hours: 4)),
-            checkOutTime: DateTime.now().subtract(const Duration(hours: 3)),
-            notes: 'Strong leg workout session',
-          ),
-        ],
-      ),
-      DailyOccurrence(
-        id: 'occ2',
-        trackerId: '2',
-        scheduleId: 's2',
-        occurrenceDate: today,
-        status: TrackAttendanceStatus.present,
-        entries: [
-          ActivityEntry(
-            id: 'e2',
-            occurrenceId: 'occ2',
-            measuredValue: 1,
-            checkInTime: DateTime.now().subtract(const Duration(hours: 2)),
-            notes: 'Attended lecture live',
-          ),
-        ],
-      ),
-      DailyOccurrence(
-        id: 'occ3',
-        trackerId: '3',
-        scheduleId: 's3',
-        occurrenceDate: today,
-        status: TrackAttendanceStatus.pending,
-        entries: [],
-      ),
-    ];
   }
 }

@@ -144,7 +144,18 @@ class PerformxRepository {
     }
 
     if (await _localStorage.hasCachedGoals()) {
-      return _localStorage.getCachedGoals();
+      final cached = await _localStorage.getCachedGoals();
+      final filtered = cached.where((g) =>
+          g.id != '1' &&
+          g.id != '2' &&
+          g.id != '3' &&
+          !g.title.contains('Complete 50 DSA') &&
+          !g.title.contains('Learn Flutter & Riverpod') &&
+          !g.title.contains('Daily Gym & Workout')).toList();
+      if (filtered.length != cached.length) {
+        await _localStorage.cacheGoals(filtered);
+      }
+      return filtered;
     }
 
     return [];
@@ -301,7 +312,16 @@ class PerformxRepository {
     }
 
     if (await _localStorage.hasCachedFocusSessions()) {
-      return _localStorage.getCachedFocusSessions();
+      final cached = await _localStorage.getCachedFocusSessions();
+      final filtered = cached.where((s) =>
+          s.id != 'fs1' &&
+          s.id != 'fs2' &&
+          !s.tagOrGoal.contains('Learning Flutter') &&
+          !s.tagOrGoal.contains('DSA Array & Strings')).toList();
+      if (filtered.length != cached.length) {
+        await _localStorage.cacheFocusSessions(filtered);
+      }
+      return filtered;
     }
 
     return [];
@@ -372,58 +392,5 @@ class PerformxRepository {
       }
     }
     return null;
-  }
-
-  List<Goal> _starterGoals() {
-    return [
-      Goal(
-        id: '1',
-        title: 'Complete 50 DSA problems',
-        category: 'Coding',
-        completedUnits: 32,
-        totalUnits: 50,
-        unitLabel: 'problems',
-        deadline: DateTime.now().add(const Duration(days: 18)),
-        timeframe: GoalTimeframe.monthly,
-      ),
-      Goal(
-        id: '2',
-        title: 'Learn Flutter & Riverpod',
-        category: 'Skill',
-        completedUnits: 8,
-        totalUnits: 20,
-        unitLabel: 'topics',
-        deadline: DateTime.now().add(const Duration(days: 10)),
-        timeframe: GoalTimeframe.monthly,
-      ),
-      Goal(
-        id: '3',
-        title: 'Daily Gym & Workout',
-        category: 'Health',
-        completedUnits: 16,
-        totalUnits: 20,
-        unitLabel: 'days',
-        deadline: DateTime.now().add(const Duration(days: 5)),
-        timeframe: GoalTimeframe.weekly,
-      ),
-    ];
-  }
-
-  List<FocusSession> _starterFocusSessions() {
-    return [
-      FocusSession(
-        id: 'fs1',
-        tagOrGoal: 'Learning Flutter',
-        durationMinutes: 45,
-        completedAt: DateTime.now().subtract(const Duration(hours: 4)),
-      ),
-      FocusSession(
-        id: 'fs2',
-        tagOrGoal: 'DSA Array & Strings',
-        durationMinutes: 60,
-        completedAt: DateTime.now().subtract(const Duration(hours: 2)),
-        type: 'Deep Work',
-      ),
-    ];
   }
 }
