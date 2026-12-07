@@ -10,70 +10,54 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func setupAIAgentTestRouter() *gin.Engine {
+func TestAIAgentDBUnavailable(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	handler := NewAIAgentHandler(nil)
 
-	// Mock Auth Middleware
 	r.Use(func(c *gin.Context) {
 		c.Set("user_id", uint(1))
 		c.Next()
 	})
 
-	api := r.Group("/api/v1/ai")
-	{
-		api.POST("/agent", handler.QueryAgent)
-		api.GET("/context", handler.GetRAGContext)
-	}
-
-	return r
-}
-
-func TestAIAgentQuery(t *testing.T) {
-	router := setupAIAgentTestRouter()
+	r.POST("/api/v1/ai/agent", handler.QueryAgent)
 
 	w := httptest.NewRecorder()
-	payload := `{"query": "How can I improve my consistency streak?"}`
+	payload := `{"query": "How can I improve my streak?"}`
 	req, _ := http.NewRequest("POST", "/api/v1/ai/agent", strings.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
-	router.ServeHTTP(w, req)
+	r.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("Expected status code 200, got %d", w.Code)
-	}
-
-	var response map[string]interface{}
-	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
-		t.Fatalf("Failed to parse AI response JSON: %v", err)
-	}
-
-	if reply, ok := response["reply"].(string); !ok || !strings.Contains(reply, "Consistency") {
-		t.Fatalf("Expected reply containing consistency insight, got %v", response["reply"])
-	}
-
-	if suggestions, ok := response["suggestions"].([]interface{}); !ok || len(suggestions) == 0 {
-		t.Fatalf("Expected follow-up suggestions in AI response")
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("Expected status code 503 Service Unavailable when DB is nil, got %d", w.Code)
 	}
 }
 
-func TestGetRAGContext(t *testing.T) {
-	router := setupAIAgentTestRouter()
+func TestAIAgentBlankQueryValidation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	handler := NewAIAgentHandler(nil)
+
+	r.Use(func(c *gin.Context) {
+		c.Set("user_id", uint(1))
+		c.Next()
+	})
+
+	r.POST("/api/v1/ai/agent", handler.QueryAgent)
 
 	w := httptest.NewRecorder()
-	req, _ := http.NewRequest("GET", "/api/v1/ai/context", nil)
-	router.ServeHTTP(w, req)
+	payload := `{"query": "   "}`
+	req, _ := http.NewRequest("POST", "/api/v1/ai/agent", strings.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("Expected status code 200, got %d", w.Code)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("Expected status code 400 Bad Request for blank query, got %d", w.Code)
 	}
 
-	var response map[string]interface{}
-	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
-		t.Fatalf("Failed to parse RAG context response JSON: %v", err)
-	}
-
-	if _, ok := response["context"]; !ok {
-		t.Fatalf("Expected 'context' key in response")
+	var res map[string]interface{}
+	json.Unmarshal(w.Body.Bytes(), &res)
+	if res["error"] != "Query cannot be blank" {
+		t.Fatalf("Expected 'Query cannot be blank' error message, got %v", res["error"])
 	}
 }

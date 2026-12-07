@@ -45,6 +45,20 @@ class AIAgentRepository {
     return _generateLocalRAGResponse(query);
   }
 
+  Future<Map<String, dynamic>?> fetchRAGContextSummary() async {
+    if (_apiClient.hasAuthToken) {
+      try {
+        final response = await _apiClient.dio.get(ApiEndpoints.aiContext);
+        if (response.statusCode == 200 && response.data != null) {
+          return response.data as Map<String, dynamic>;
+        }
+      } catch (e) {
+        // Fallback
+      }
+    }
+    return null;
+  }
+
   AIMessage _generateLocalRAGResponse(String query) {
     final q = query.toLowerCase();
     List<String> sources = ['Active Goals', 'Focus Analytics', 'Track Consistency'];

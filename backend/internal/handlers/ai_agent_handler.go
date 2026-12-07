@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,6 +31,10 @@ func (h *AIAgentHandler) QueryAgent(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if h.db == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
+		return
+	}
 
 	var req models.AIAgentQueryRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -41,11 +48,21 @@ func (h *AIAgentHandler) QueryAgent(c *gin.Context) {
 		return
 	}
 
-	// 1. Retrieve RAG User Context
-	ragCtx := h.retrieveRAGContext(userID)
+	reqLoc, locErr := h.resolveLocation(c, req.UserTimezone)
+	if locErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": locErr.Error()})
+		return
+	}
+
+	// 1. Retrieve RAG User Context from PostgreSQL
+	ragCtx, sources, err := h.retrieveRAGContext(c.Request.Context(), userID, reqLoc)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve RAG user context"})
+		return
+	}
 
 	// 2. Synthesize AI Coach Response
-	reply, sources, suggestions := h.synthesizeRAGResponse(query, ragCtx)
+	reply, suggestions := h.synthesizeRAGResponse(query, ragCtx, sources)
 
 	response := models.AIAgentQueryResponse{
 		Query:          query,
@@ -65,113 +82,239 @@ func (h *AIAgentHandler) GetRAGContext(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if h.db == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
+		return
+	}
 
-	ragCtx := h.retrieveRAGContext(userID)
-	c.JSON(http.StatusOK, gin.H{"context": ragCtx})
+	reqLoc, locErr := h.resolveLocation(c, "")
+	if locErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": locErr.Error()})
+		return
+	}
+
+	ragCtx, sources, err := h.retrieveRAGContext(c.Request.Context(), userID, reqLoc)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve RAG user context"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"context": ragCtx,
+		"sources": sources,
+	})
 }
 
-func (h *AIAgentHandler) retrieveRAGContext(userID uint) models.RAGUserContext {
-	todayStr := time.Now().Format("2006-01-02")
+func (h *AIAgentHandler) resolveLocation(c *gin.Context, timezoneReq string) (*time.Location, error) {
+	tz := strings.TrimSpace(timezoneReq)
+	if tz == "" {
+		tz = strings.TrimSpace(c.Query("tz"))
+	}
+	if tz != "" {
+		loc, err := time.LoadLocation(tz)
+		if err == nil {
+			return loc, nil
+		}
+	}
+
+	if offsetStr := strings.TrimSpace(c.Query("tz_offset_minutes")); offsetStr != "" {
+		offsetMins, err := strconv.Atoi(offsetStr)
+		if err == nil && offsetMins >= -720 && offsetMins <= 840 {
+			return time.FixedZone("UserZone", offsetMins*60), nil
+		}
+	}
+
+	return time.UTC, nil
+}
+
+func (h *AIAgentHandler) retrieveRAGContext(ctx context.Context, userID uint, loc *time.Location) (models.RAGUserContext, []string, error) {
+	nowLocal := time.Now().In(loc)
+	todayStr := nowLocal.Format("2006-01-02")
+
 	rag := models.RAGUserContext{
 		UserID: userID,
 		Date:   todayStr,
 	}
+	sources := make([]string, 0)
 
-	if h.db == nil {
-		return rag
-	}
-
-	// Goals context
+	// Query Goals
 	var goals []models.Goal
-	h.db.Where("user_id = ?", userID).Find(&goals)
-	for _, g := range goals {
-		if g.IsCompleted {
-			rag.CompletedGoalsCount++
-		} else {
-			rag.ActiveGoalsCount++
-		}
+	if err := h.db.WithContext(ctx).Where("user_id = ?", userID).Find(&goals).Error; err != nil {
+		return rag, nil, err
 	}
-
-	// Focus sessions context
-	var sessions []models.FocusSession
-	h.db.Where("user_id = ?", userID).Find(&sessions)
-	totalMins := 0
-	for _, s := range sessions {
-		totalMins += s.DurationMinutes
-		if s.CompletedAt.Format("2006-01-02") == todayStr {
-			rag.FocusMinutesToday += s.DurationMinutes
-		}
-	}
-	rag.TotalFocusHours = math.Round((float64(totalMins)/60.0)*10) / 10
-
-	// Occurrences / Track context
-	var occurrences []models.DailyOccurrence
-	h.db.Joins("JOIN trackers ON trackers.id = daily_occurrences.tracker_id").
-		Where("trackers.user_id = ? AND trackers.is_archived = false AND daily_occurrences.occurrence_date = ?", userID, todayStr).
-		Find(&occurrences)
-
-	attDone := 0
-	attTotal := 0
-	for _, occ := range occurrences {
-		if occ.Status == models.StatusPending {
-			rag.PendingActivities++
-		} else {
-			rag.CompletedActivities++
-			if occ.Status == models.StatusPresent || occ.Status == models.StatusLate {
-				attDone++
+	if len(goals) > 0 {
+		sources = append(sources, "Active Goals")
+		for _, g := range goals {
+			if g.IsCompleted {
+				rag.CompletedGoalsCount++
+			} else {
+				rag.ActiveGoalsCount++
 			}
 		}
-		if occ.Status != models.StatusExcused {
-			attTotal++
+	}
+
+	// Query Focus Sessions
+	var sessions []models.FocusSession
+	if err := h.db.WithContext(ctx).Where("user_id = ?", userID).Find(&sessions).Error; err != nil {
+		return rag, nil, err
+	}
+	if len(sessions) > 0 {
+		sources = append(sources, "Focus Analytics")
+		totalMins := 0
+		for _, s := range sessions {
+			totalMins += s.DurationMinutes
+			if s.CompletedAt.In(loc).Format("2006-01-02") == todayStr {
+				rag.FocusMinutesToday += s.DurationMinutes
+			}
+		}
+		rag.TotalFocusHours = math.Round((float64(totalMins)/60.0)*10) / 10
+	}
+
+	// Query Trackers & Daily Occurrences (Attendance vs Habit split)
+	var trackers []models.Tracker
+	if err := h.db.WithContext(ctx).Where("user_id = ? AND is_archived = false", userID).Find(&trackers).Error; err != nil {
+		return rag, nil, err
+	}
+	trackerByID := make(map[uint]models.Tracker, len(trackers))
+	for _, t := range trackers {
+		trackerByID[t.ID] = t
+	}
+
+	var occurrences []models.DailyOccurrence
+	if err := h.db.WithContext(ctx).Joins("JOIN trackers ON trackers.id = daily_occurrences.tracker_id").
+		Where("trackers.user_id = ? AND trackers.is_archived = false AND daily_occurrences.occurrence_date = ?", userID, todayStr).
+		Preload("Entries").
+		Find(&occurrences).Error; err != nil {
+		return rag, nil, err
+	}
+
+	if len(occurrences) > 0 || len(trackers) > 0 {
+		sources = append(sources, "Track Consistency")
+		attPresent := 0
+		attTotal := 0
+
+		for _, occ := range occurrences {
+			if occ.Status == models.StatusPending {
+				rag.PendingActivities++
+			} else if occ.Status == models.StatusPresent || occ.Status == models.StatusLate {
+				rag.CompletedActivities++
+			}
+
+			tracker, known := trackerByID[occ.TrackerID]
+			if known && tracker.Type == models.TrackerTypeAttendance {
+				switch occ.Status {
+				case models.StatusPresent, models.StatusLate:
+					attPresent++
+					attTotal++
+				case models.StatusAbsent:
+					attTotal++
+				}
+			}
+		}
+
+		if attTotal > 0 {
+			rag.AttendancePercentage = math.Round((float64(attPresent)/float64(attTotal))*1000) / 10
+		} else {
+			rag.AttendancePercentage = 0.0
+		}
+
+		streak, streakErr := h.computeStreak(ctx, userID, nowLocal)
+		if streakErr == nil {
+			rag.ConsistencyStreak = streak
 		}
 	}
 
-	if attTotal > 0 {
-		rag.AttendancePercentage = math.Round((float64(attDone)/float64(attTotal))*1000) / 10
-	} else {
-		rag.AttendancePercentage = 92.0
+	// Query Reflection Entry
+	var lastEntry models.ActivityEntry
+	err := h.db.WithContext(ctx).Where("user_id = ? AND notes != ''", userID).
+		Order("created_at desc").First(&lastEntry).Error
+	if err == nil && lastEntry.Notes != "" {
+		sources = append(sources, "Daily Reflections")
+		rag.LastReviewReflection = lastEntry.Notes
 	}
 
-	if rag.CompletedActivities > 0 || rag.FocusMinutesToday > 0 {
-		rag.ConsistencyStreak = 8
-	} else {
-		rag.ConsistencyStreak = 1
-	}
-
-	rag.LastReviewReflection = "Focused on daily priorities and high-impact tasks."
-
-	return rag
+	return rag, sources, nil
 }
 
-func (h *AIAgentHandler) synthesizeRAGResponse(query string, ctx models.RAGUserContext) (string, []string, []string) {
+func (h *AIAgentHandler) computeStreak(ctx context.Context, userID uint, nowLocal time.Time) (int, error) {
+	todayStr := nowLocal.Format("2006-01-02")
+	windowStart := nowLocal.AddDate(0, 0, -60).Format("2006-01-02")
+
+	var rows []models.DailyOccurrence
+	if err := h.db.WithContext(ctx).Joins("JOIN trackers ON trackers.id = daily_occurrences.tracker_id").
+		Where("trackers.user_id = ? AND trackers.is_archived = false AND daily_occurrences.occurrence_date >= ? AND daily_occurrences.occurrence_date <= ?",
+			userID, windowStart, todayStr).
+		Find(&rows).Error; err != nil {
+		return 0, err
+	}
+
+	byDate := make(map[string]bool)
+	for _, r := range rows {
+		if r.Status == models.StatusPresent || r.Status == models.StatusLate {
+			byDate[r.OccurrenceDate] = true
+		}
+	}
+
+	streak := 0
+	for offset := 0; offset < 60; offset++ {
+		dayStr := nowLocal.AddDate(0, 0, -offset).Format("2006-01-02")
+		if !byDate[dayStr] {
+			if offset == 0 {
+				continue // Today is not finished yet
+			}
+			break
+		}
+		streak++
+	}
+
+	return streak, nil
+}
+
+func (h *AIAgentHandler) synthesizeRAGResponse(query string, ctx models.RAGUserContext, sources []string) (string, []string) {
 	q := strings.ToLower(query)
-	sources := []string{"Active Goals", "Focus Analytics", "Track Consistency", "Daily Reflections"}
 
 	if strings.Contains(q, "streak") || strings.Contains(q, "consistency") {
-		reply := fmt.Sprintf("🔥 **Consistency Insight**:\nYou are currently on an **%d-day streak** with **%.1f%% attendance**! To extend your momentum today:\n\n1. Complete your %d pending scheduled activity.\n2. Log a 25-minute Pomodoro focus session.\n3. Complete your evening daily review reflection.",
-			ctx.ConsistencyStreak, ctx.AttendancePercentage, ctx.PendingActivities)
-		suggestions := []string{"How can I improve my focus time?", "What goals should I prioritize?", "Show my track history"}
-		return reply, sources, suggestions
+		if ctx.ConsistencyStreak > 0 {
+			reply := fmt.Sprintf("🔥 **Consistency Insight**:\nYou have an active **%d-day streak** with **%.1f%% attendance**.\n\n📌 **Recommended Next Steps**:\n- Complete your %d pending scheduled activity.\n- Maintain your daily focus session to protect your streak.",
+				ctx.ConsistencyStreak, ctx.AttendancePercentage, ctx.PendingActivities)
+			return reply, []string{"How to boost my focus hours?", "Analyze my active goals", "Show my track history"}
+		}
+		reply := "🔥 **Consistency Insight**:\nYou do not have an active streak yet. Complete your pending scheduled activities today to launch your consistency streak!"
+		return reply, []string{"Create a new habit", "How to track attendance?", "Start a focus timer"}
 	}
 
 	if strings.Contains(q, "focus") || strings.Contains(q, "time") || strings.Contains(q, "hours") {
-		reply := fmt.Sprintf("⏱️ **Focus Analysis**:\nYou have accumulated **%.1fh total focus time** (**%d mins today**).\n\n💡 **Optimization Tips**:\n- Use 50-minute Deep Work blocks for high-cognitive tasks.\n- Take 5-minute structured breaks to prevent burnout.",
-			ctx.TotalFocusHours, ctx.FocusMinutesToday)
-		suggestions := []string{"Start a 25-min focus session", "How to increase my streak?", "Analyze my goals"}
-		return reply, sources, suggestions
+		if ctx.TotalFocusHours > 0 || ctx.FocusMinutesToday > 0 {
+			reply := fmt.Sprintf("⏱️ **Focus Analysis**:\nYou have logged **%.1fh total focus time** (**%d mins today**).\n\n💡 **Optimization Tips**:\n- Use 50-minute Deep Work blocks for high-cognitive tasks.\n- Take 5-minute structured breaks to prevent burnout.",
+				ctx.TotalFocusHours, ctx.FocusMinutesToday)
+			return reply, []string{"Start a 25-min focus session", "How to increase my streak?", "Analyze my goals"}
+		}
+		reply := "⏱️ **Focus Analysis**:\nYou have zero recorded focus sessions. Start a Pomodoro timer in the Focus tab to build your productivity record!"
+		return reply, []string{"Start a 25-min focus session", "What goals should I set?", "How to track activities?"}
 	}
 
-	if strings.Contains(q, "goal") || strings.Contains(q, "target") || strings.Contains(q, "priorit") {
-		reply := fmt.Sprintf("🎯 **Goal & Priority Roadmap**:\nYou have **%d active goals** and **%d completed goals**.\n\n📌 **Recommended Actions**:\n- Break large monthly goals into 2 daily units.\n- Align your daily focus timer tags directly with your primary active goal.",
-			ctx.ActiveGoalsCount, ctx.CompletedGoalsCount)
-		suggestions := []string{"How to build better habits?", "Analyze my focus hours", "What should I do today?"}
-		return reply, sources, suggestions
+	if strings.Contains(q, "goal") || strings.Contains(q, "target") || strings.Contains(q, "priority") {
+		if ctx.ActiveGoalsCount > 0 || ctx.CompletedGoalsCount > 0 {
+			reply := fmt.Sprintf("🎯 **Goal Execution Roadmap**:\nYou have **%d active goals** and **%d completed goals**.\n\n📌 **Recommended Actions**:\n- Break large monthly goals into daily units.\n- Align your focus timer tags directly with your active goals.",
+				ctx.ActiveGoalsCount, ctx.CompletedGoalsCount)
+			return reply, []string{"How to build better habits?", "Analyze my focus hours", "What should I do today?"}
+		}
+		reply := "🎯 **Goal Execution Roadmap**:\nYou currently have no active goals defined. Tap the Goals tab to create your first target!"
+		return reply, []string{"Create my first goal", "How to track attendance?", "How to boost my streak?"}
 	}
 
-	// General Growth & Work Guidance
-	reply := fmt.Sprintf("🚀 **PERFORMX Personal Growth Plan**:\nBased on your productivity records (%d active goals, %.1fh focus time, %d-day streak):\n\n1. **High Priority**: Tackle your %d pending activities for today.\n2. **Deep Work**: Block 45 minutes for your top goal.\n3. **Reflection**: Log your end-of-day review before sleeping.",
-		ctx.ActiveGoalsCount, ctx.TotalFocusHours, ctx.ConsistencyStreak, ctx.PendingActivities)
-	suggestions := []string{"How to boost my streak?", "Analyze my focus hours", "How to reach my goals faster?"}
+	// General RAG Growth Response
+	if len(sources) > 0 {
+		reflectionNote := ""
+		if ctx.LastReviewReflection != "" {
+			reflectionNote = fmt.Sprintf("\n\n📝 **Recent Reflection**: \"%s\"", ctx.LastReviewReflection)
+		}
 
-	return reply, sources, suggestions
+		reply := fmt.Sprintf("🚀 **PERFORMX Personal Growth Plan**:\nBased on your active records (%d active goals, %.1fh focus time, %d-day streak):%s\n\n1. **Priority**: Complete your %d pending activity for today.\n2. **Deep Work**: Block 45 minutes for your top goal.\n3. **Reflection**: Complete your daily review before sleeping.",
+			ctx.ActiveGoalsCount, ctx.TotalFocusHours, ctx.ConsistencyStreak, reflectionNote, ctx.PendingActivities)
+		return reply, []string{"How to boost my streak?", "Analyze my focus hours", "How to reach my goals faster?"}
+	}
+
+	reply := "🚀 **PERFORMX Personal Growth Coach**:\nI am your AI agent for daily productivity, performance analytics, and personal growth.\n\nTo get started, set your first Goal or Activity Tracker, and I will generate customized RAG growth recommendations based on your real performance!"
+	return reply, []string{"Create my first goal", "Create an activity tracker", "Start a focus timer"}
 }
