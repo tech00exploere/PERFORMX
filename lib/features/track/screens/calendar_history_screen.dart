@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/services/local_storage_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/duration_formatter.dart';
 import '../../../core/widgets/adaptive_box_holder.dart';
 import '../../dashboard/daily_review_dialog.dart';
 
@@ -221,6 +222,7 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
                           crossAxisCount: 7,
                           crossAxisSpacing: 6,
                           mainAxisSpacing: 6,
+                          childAspectRatio: 0.82,
                         ),
                         itemCount: totalCells,
                         itemBuilder: (context, index) {
@@ -240,6 +242,11 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
                               cellDate.day == _selectedDate.day;
 
                           final dayOccs = byDate[dateKey] ?? const [];
+                          final cellTimeStat = _history?.dailyTimeStats[dateKey];
+                          final durationBadge = cellTimeStat != null
+                              ? DurationFormatter.formatShort(
+                                  cellTimeStat.totalMinutes)
+                              : '';
                           final cellStyle = _styleForDay(dayOccs, isSelected);
 
                           return GestureDetector(
@@ -253,17 +260,39 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
                                   width: isSelected ? 2.0 : 1.0,
                                 ),
                               ),
-                              child: Center(
-                                child: Text(
-                                  '$dayNum',
-                                  style: TextStyle(
-                                    color: cellStyle.textColor,
-                                    fontSize: 11,
-                                    fontWeight: isSelected
-                                        ? FontWeight.w900
-                                        : FontWeight.bold,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    '$dayNum',
+                                    style: TextStyle(
+                                      color: cellStyle.textColor,
+                                      fontSize: 11,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w900
+                                          : FontWeight.bold,
+                                    ),
                                   ),
-                                ),
+                                  if (durationBadge.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    AdaptiveBoxHolder(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 1,
+                                      ),
+                                      color: AppColors.focusPurple
+                                          .withValues(alpha: 0.25),
+                                      child: Text(
+                                        durationBadge,
+                                        style: const TextStyle(
+                                          color: AppColors.focusPurple,
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
                           );
