@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -137,11 +139,15 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final googleSignIn = GoogleSignIn(
+        clientId: kIsWeb
+            ? '758111098264-webclient.apps.googleusercontent.com'
+            : null,
         scopes: ['email', 'profile'],
       );
+
       final googleUser = await googleSignIn.signIn();
       if (googleUser == null) {
-        state = state.copyWith(isLoading: false);
+        // User cancelled sign-in
         return false;
       }
 
@@ -150,8 +156,8 @@ class AuthNotifier extends Notifier<AuthState> {
 
       if (idToken == null || idToken.isEmpty) {
         state = state.copyWith(
-          isLoading: false,
-          errorMessage: 'Failed to obtain Google ID token',
+          errorMessage:
+              'Google ID token unavailable on Web. Please verify Google Web OAuth Client ID setup in Google Cloud Console.',
         );
         return false;
       }
@@ -160,12 +166,22 @@ class AuthNotifier extends Notifier<AuthState> {
         ApiEndpoints.googleAuth,
         {'id_token': idToken},
       );
-    } catch (e) {
+    } on PlatformException catch (e) {
       state = state.copyWith(
-        isLoading: false,
-        errorMessage: 'Google Sign-In failed: $e',
+        errorMessage: 'Google Sign-In error: ${e.message ?? e.code}',
       );
       return false;
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Google authentication exception: $e');
+      }
+      state = state.copyWith(
+        errorMessage:
+            'Google Sign-In unavailable on Web. Please check Google OAuth Client ID & localhost configuration.',
+      );
+      return false;
+    } finally {
+      state = state.copyWith(isLoading: false);
     }
   }
 
