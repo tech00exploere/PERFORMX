@@ -23,6 +23,9 @@ type trackRepository struct {
 }
 
 func NewTrackRepository(db *mongo.Database) repositories.TrackRepository {
+	if db == nil {
+		return nil
+	}
 	return &trackRepository{
 		trackersCol:    db.Collection("trackers"),
 		occurrencesCol: db.Collection("daily_occurrences"),
@@ -101,7 +104,11 @@ func (r *trackRepository) GetOrCreateOccurrence(ctx context.Context, userID, tra
 	}).Decode(&occ)
 
 	if err == nil {
-		return &occ, nil
+		hydrated := []models.DailyOccurrence{occ}
+		if attachErr := r.attachEntries(ctx, hydrated); attachErr != nil {
+			return nil, attachErr
+		}
+		return &hydrated[0], nil
 	}
 
 	if !errors.Is(err, mongo.ErrNoDocuments) {
@@ -114,18 +121,25 @@ func (r *trackRepository) GetOrCreateOccurrence(ctx context.Context, userID, tra
 		UserID:         userID,
 		OccurrenceDate: dateStr,
 		Status:         models.StatusPending,
+		Entries:        []models.ActivityEntry{},
 		CreatedAt:      time.Now().UTC(),
 	}
 
 	res, err := r.occurrencesCol.InsertOne(ctx, newOcc)
 	if err != nil {
 		if mongo.IsDuplicateKeyError(err) {
-			r.occurrencesCol.FindOne(ctx, bson.M{
+			if findErr := r.occurrencesCol.FindOne(ctx, bson.M{
 				"tracker_id":      trackerID,
 				"schedule_id":     scheduleID,
 				"occurrence_date": dateStr,
-			}).Decode(&occ)
-			return &occ, nil
+			}).Decode(&occ); findErr != nil {
+				return nil, findErr
+			}
+			hydrated := []models.DailyOccurrence{occ}
+			if attachErr := r.attachEntries(ctx, hydrated); attachErr != nil {
+				return nil, attachErr
+			}
+			return &hydrated[0], nil
 		}
 		return nil, err
 	}
@@ -145,6 +159,9 @@ func (r *trackRepository) FindOccurrencesByDate(ctx context.Context, userID bson
 
 	occs := make([]models.DailyOccurrence, 0)
 	if err := cursor.All(ctx, &occs); err != nil {
+		return nil, err
+	}
+	if err := r.attachEntries(ctx, occs); err != nil {
 		return nil, err
 	}
 	return occs, nil
@@ -169,10 +186,74 @@ func (r *trackRepository) FindOccurrencesByMonth(ctx context.Context, userID bso
 	if err := cursor.All(ctx, &occs); err != nil {
 		return nil, err
 	}
+	if err := r.attachEntries(ctx, occs); err != nil {
+		return nil, err
+	}
 	return occs, nil
 }
 
+func (r *trackRepository) attachEntries(ctx context.Context, occs []models.DailyOccurrence) error {
+	if len(occs) == 0 {
+		return nil
+	}
+
+	occIDs := make([]bson.ObjectID, 0, len(occs))
+	for i := range occs {
+		occs[i].Entries = []models.ActivityEntry{}
+		if !occs[i].ID.IsZero() {
+			occIDs = append(occIDs, occs[i].ID)
+		}
+	}
+	if len(occIDs) == 0 {
+		return nil
+	}
+
+	cursor, err := r.entriesCol.Find(
+		ctx,
+		bson.M{"occurrence_id": bson.M{"$in": occIDs}},
+		options.Find().SetSort(bson.D{{Key: "created_at", Value: 1}}),
+	)
+	if err != nil {
+		return err
+	}
+	defer cursor.Close(ctx)
+
+	entries := make([]models.ActivityEntry, 0)
+	if err := cursor.All(ctx, &entries); err != nil {
+		return err
+	}
+
+	byOccurrence := make(map[bson.ObjectID][]models.ActivityEntry, len(occIDs))
+	for _, entry := range entries {
+		byOccurrence[entry.OccurrenceID] = append(byOccurrence[entry.OccurrenceID], entry)
+	}
+	for i := range occs {
+		if matched, ok := byOccurrence[occs[i].ID]; ok {
+			occs[i].Entries = matched
+		}
+	}
+	return nil
+}
+
+func (r *trackRepository) ensureOwnedOccurrence(ctx context.Context, userID, occurrenceID bson.ObjectID) error {
+	err := r.occurrencesCol.FindOne(ctx, bson.M{
+		"_id":     occurrenceID,
+		"user_id": userID,
+	}).Err()
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return errors.New("occurrence not found")
+		}
+		return err
+	}
+	return nil
+}
+
 func (r *trackRepository) LogActivity(ctx context.Context, userID, occurrenceID bson.ObjectID, status models.OccurrenceStatus, measuredVal float64, notes string) error {
+	if err := r.ensureOwnedOccurrence(ctx, userID, occurrenceID); err != nil {
+		return err
+	}
+
 	now := time.Now().UTC()
 	entry := models.ActivityEntry{
 		OccurrenceID:  occurrenceID,
@@ -182,12 +263,11 @@ func (r *trackRepository) LogActivity(ctx context.Context, userID, occurrenceID 
 		CreatedAt:     now,
 	}
 
-	_, err := r.entriesCol.InsertOne(ctx, entry)
-	if err != nil {
+	if _, err := r.entriesCol.InsertOne(ctx, entry); err != nil {
 		return err
 	}
 
-	_, err = r.occurrencesCol.UpdateOne(ctx,
+	_, err := r.occurrencesCol.UpdateOne(ctx,
 		bson.M{"_id": occurrenceID, "user_id": userID},
 		bson.M{"$set": bson.M{"status": status}},
 	)
@@ -195,10 +275,28 @@ func (r *trackRepository) LogActivity(ctx context.Context, userID, occurrenceID 
 }
 
 func (r *trackRepository) CheckInCheckOut(ctx context.Context, userID, occurrenceID bson.ObjectID, action, notes string) (*models.ActivityEntry, error) {
+	if err := r.ensureOwnedOccurrence(ctx, userID, occurrenceID); err != nil {
+		return nil, err
+	}
+
 	now := time.Now().UTC()
 	act := strings.ToLower(strings.TrimSpace(action))
 
 	if act == "check_in" {
+		var existingOpen models.ActivityEntry
+		openErr := r.entriesCol.FindOne(ctx, bson.M{
+			"occurrence_id":  occurrenceID,
+			"user_id":        userID,
+			"check_in_time":  bson.M{"$ne": nil},
+			"check_out_time": nil,
+		}).Decode(&existingOpen)
+		if openErr == nil {
+			return nil, errors.New("occurrence already has an open check-in")
+		}
+		if !errors.Is(openErr, mongo.ErrNoDocuments) {
+			return nil, openErr
+		}
+
 		entry := models.ActivityEntry{
 			OccurrenceID: occurrenceID,
 			UserID:       userID,
@@ -213,10 +311,12 @@ func (r *trackRepository) CheckInCheckOut(ctx context.Context, userID, occurrenc
 		if oid, ok := res.InsertedID.(bson.ObjectID); ok {
 			entry.ID = oid
 		}
-		r.occurrencesCol.UpdateOne(ctx,
+		if _, err := r.occurrencesCol.UpdateOne(ctx,
 			bson.M{"_id": occurrenceID, "user_id": userID, "status": models.StatusPending},
 			bson.M{"$set": bson.M{"status": models.StatusPresent}},
-		)
+		); err != nil {
+			return nil, err
+		}
 		return &entry, nil
 	}
 
@@ -230,7 +330,10 @@ func (r *trackRepository) CheckInCheckOut(ctx context.Context, userID, occurrenc
 		}).Decode(&openEntry)
 
 		if err != nil {
-			return nil, errors.New("no open check-in found for this occurrence")
+			if errors.Is(err, mongo.ErrNoDocuments) {
+				return nil, errors.New("no open check-in found for this occurrence")
+			}
+			return nil, err
 		}
 
 		openEntry.CheckOutTime = &now

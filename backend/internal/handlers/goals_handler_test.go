@@ -8,12 +8,16 @@ import (
 	"time"
 
 	"performax/backend/internal/models"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-func TestRemainingHandlers_NilDBFailsClosed(t *testing.T) {
+func TestRemainingHandlers_NilRepoFailsClosed(t *testing.T) {
 	cfg := testHandlerConfig()
-	r := setupTestAPIRouter(cfg, nil)
-	token := testTokenForUser(t, cfg.JWTSecret, 1)
+	r := setupTestAPIRouter(cfg)
+	userID := bson.NewObjectID()
+	token := testTokenForUser(t, cfg.JWTSecret, userID)
+	fakeGoalHex := bson.NewObjectID().Hex()
 
 	cases := []struct {
 		method string
@@ -22,27 +26,26 @@ func TestRemainingHandlers_NilDBFailsClosed(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/v1/goals", nil},
 		{http.MethodPost, "/api/v1/goals", map[string]interface{}{"title": "Goal", "total_units": 5}},
-		{http.MethodPatch, "/api/v1/goals/1/increment", nil},
-		{http.MethodDelete, "/api/v1/goals/1", nil},
+		{http.MethodPatch, "/api/v1/goals/" + fakeGoalHex + "/increment", nil},
+		{http.MethodDelete, "/api/v1/goals/" + fakeGoalHex, nil},
 		{http.MethodGet, "/api/v1/focus", nil},
 		{http.MethodPost, "/api/v1/focus", map[string]interface{}{"tag_or_goal": "Study", "duration_minutes": 25}},
-		{http.MethodGet, "/api/v1/attendance/categories", nil},
-		{http.MethodPost, "/api/v1/attendance/categories", map[string]interface{}{"name": "Gym"}},
 		{http.MethodGet, "/api/v1/analytics/summary", nil},
+		{http.MethodGet, "/api/v1/ai/context", nil},
 	}
 
 	for _, tc := range cases {
 		w := performJSONRequest(r, tc.method, tc.path, token, tc.body)
 		if w.Code != http.StatusServiceUnavailable {
-			t.Fatalf("%s %s with nil DB: expected 503, got %d (%s)", tc.method, tc.path, w.Code, w.Body.String())
+			t.Fatalf("%s %s with nil repo: expected 503, got %d (%s)", tc.method, tc.path, w.Code, w.Body.String())
 		}
 	}
 }
 
 func TestGoalsHandler_IntegrationOwnershipAndValidation(t *testing.T) {
-	db := openTestPostgresDB(t)
+	db := openTestMongoDB(t)
 	cfg := testHandlerConfig()
-	r := setupTestAPIRouter(cfg, db)
+	r := setupTestAPIRouterWithDB(cfg, db)
 
 	_, tokenA := signupTestUser(t, r, "User A", "ga@example.com", "Password123")
 	_, tokenB := signupTestUser(t, r, "User B", "gb@example.com", "Password123")
@@ -71,14 +74,14 @@ func TestGoalsHandler_IntegrationOwnershipAndValidation(t *testing.T) {
 		t.Fatalf("failed to decode goal: %v", err)
 	}
 
-	// Non-numeric ID -> 400
-	badID := performJSONRequest(r, http.MethodPatch, "/api/v1/goals/abc/increment", tokenA, nil)
+	// Non-ObjectID ID -> 400
+	badID := performJSONRequest(r, http.MethodPatch, "/api/v1/goals/not-an-objectid/increment", tokenA, nil)
 	if badID.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for non-numeric goal ID, got %d", badID.Code)
+		t.Fatalf("expected 400 for malformed goal ObjectID, got %d", badID.Code)
 	}
 
 	// Cross-user increment -> 404
-	incPath := fmt.Sprintf("/api/v1/goals/%d/increment", goal.ID)
+	incPath := fmt.Sprintf("/api/v1/goals/%s/increment", goal.ID.Hex())
 	crossInc := performJSONRequest(r, http.MethodPatch, incPath, tokenB, nil)
 	if crossInc.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 when User B increments User A goal, got %d", crossInc.Code)
@@ -105,7 +108,7 @@ func TestGoalsHandler_IntegrationOwnershipAndValidation(t *testing.T) {
 
 	// Focus & Analytics isolation check
 	focusRes := performJSONRequest(r, http.MethodPost, "/api/v1/focus", tokenA, map[string]interface{}{
-		"tag_or_goal":      "Security Hardening",
+		"tag_or_goal":      "MongoDB Hardening",
 		"duration_minutes": 30,
 		"type":             "Deep Work",
 	})
@@ -141,7 +144,7 @@ func TestGoalsHandler_IntegrationOwnershipAndValidation(t *testing.T) {
 	}
 
 	// Goal deletion ownership check
-	delPath := fmt.Sprintf("/api/v1/goals/%d", goal.ID)
+	delPath := fmt.Sprintf("/api/v1/goals/%s", goal.ID.Hex())
 	if crossDel := performJSONRequest(r, http.MethodDelete, delPath, tokenB, nil); crossDel.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 when User B deletes User A goal, got %d", crossDel.Code)
 	}

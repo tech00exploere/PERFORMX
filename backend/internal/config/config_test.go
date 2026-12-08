@@ -26,12 +26,29 @@ func TestLoadConfig_Validation(t *testing.T) {
 		}
 	})
 
-	t.Run("missing DB_PASSWORD fails", func(t *testing.T) {
+	t.Run("defaults MongoDB settings when unset", func(t *testing.T) {
 		t.Setenv("JWT_SECRET", validSecret)
-		t.Setenv("DB_PASSWORD", "")
+		t.Setenv("MONGODB_URI", "")
+		t.Setenv("MONGODB_NAME", "")
+
+		cfg, err := LoadConfig()
+		if err != nil {
+			t.Fatalf("unexpected error without DB_PASSWORD: %v", err)
+		}
+		if cfg.MongoDBURI != "mongodb://localhost:27017" {
+			t.Fatalf("expected default MongoDBURI, got %q", cfg.MongoDBURI)
+		}
+		if cfg.MongoDBName != "performax_db" {
+			t.Fatalf("expected default MongoDBName 'performax_db', got %q", cfg.MongoDBName)
+		}
+	})
+
+	t.Run("invalid MONGO_TIMEOUT_SECS fails", func(t *testing.T) {
+		t.Setenv("JWT_SECRET", validSecret)
+		t.Setenv("MONGO_TIMEOUT_SECS", "0")
 
 		if _, err := LoadConfig(); err == nil {
-			t.Fatal("expected error when DB_PASSWORD is empty")
+			t.Fatal("expected error for non-positive MONGO_TIMEOUT_SECS")
 		}
 	})
 

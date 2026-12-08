@@ -8,20 +8,16 @@ on:
 
 jobs:
   backend-tests:
-    name: Go Vet, Unit & PostgreSQL Integration Tests
+    name: Go Vet, Unit & MongoDB Integration Tests
     runs-on: ubuntu-latest
 
     services:
-      postgres:
-        image: postgres:15-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: test_postgres_password
-          POSTGRES_DB: performax_test
+      mongo:
+        image: mongo:7
         ports:
-          - 5432:5432
+          - 27017:27017
         options: >-
-          --health-cmd="pg_isready -U postgres -d performax_test"
+          --health-cmd="mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok'"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=10
@@ -44,11 +40,11 @@ jobs:
         working-directory: backend
         run: go vet ./...
 
-      - name: Run Go unit and PostgreSQL integration tests
+      - name: Run Go unit and MongoDB integration tests
         working-directory: backend
         shell: bash
         env:
-          TEST_DATABASE_URL: postgres://postgres:test_postgres_password@localhost:5432/performax_test?sslmode=disable
+          TEST_MONGODB_URI: mongodb://localhost:27017
         run: |
           set -euo pipefail
           go test -v -race -count=1 ./... | tee test-output.log

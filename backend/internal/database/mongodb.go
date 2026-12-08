@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"performax/backend/internal/config"
@@ -14,115 +15,160 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
+// ConnectMongoDB establishes a verified connection to MongoDB and ensures collection indexes exist.
 func ConnectMongoDB(cfg *config.Config) (*mongo.Database, error) {
-	if cfg == nil || cfg.MongoDBURI == "" {
+	if cfg == nil || strings.TrimSpace(cfg.MongoDBURI) == "" {
 		return nil, errors.New("MongoDB URI configuration is missing")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.MongoTimeoutSecs)*time.Second)
+	timeoutSecs := cfg.MongoTimeoutSecs
+	if timeoutSecs <= 0 {
+		timeoutSecs = 10
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSecs)*time.Second)
 	defer cancel()
 
-	clientOpts := options.Client().ApplyURI(cfg.MongoDBURI)
+	clientOpts := options.Client().
+		ApplyURI(strings.TrimSpace(cfg.MongoDBURI)).
+		SetConnectTimeout(time.Duration(timeoutSecs) * time.Second).
+		SetServerSelectionTimeout(time.Duration(timeoutSecs) * time.Second)
+
 	client, err := mongo.Connect(clientOpts)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to MongoDB: %w", err)
+		return nil, fmt.Errorf("failed to create MongoDB client: %w", err)
 	}
 
 	if err := client.Ping(ctx, nil); err != nil {
-		return nil, fmt.Errorf("failed to ping MongoDB primary node: %w", err)
+		_ = client.Disconnect(context.Background())
+		return nil, fmt.Errorf("failed to ping MongoDB: %w", err)
 	}
 
-	dbName := cfg.MongoDBName
+	dbName := strings.TrimSpace(cfg.MongoDBName)
 	if dbName == "" {
 		dbName = "performax_db"
 	}
 	db := client.Database(dbName)
 
 	if err := EnsureIndexes(ctx, db); err != nil {
-		log.Printf("Warning: failed to create some MongoDB indexes: %v", err)
+		_ = client.Disconnect(context.Background())
+		return nil, fmt.Errorf("failed to ensure MongoDB indexes: %w", err)
 	}
 
 	log.Printf("Successfully connected to MongoDB database %q", dbName)
 	return db, nil
 }
 
+// PingMongoDB checks whether the configured MongoDB instance responds to ping.
+func PingMongoDB(ctx context.Context, db *mongo.Database) error {
+	if db == nil || db.Client() == nil {
+		return errors.New("MongoDB database connection is nil")
+	}
+	return db.Client().Ping(ctx, nil)
+}
+
+// EnsureIndexes creates required unique and query indexes across all MongoDB collections.
 func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
-	// Users collection indexes
+	if db == nil {
+		return errors.New("MongoDB database is nil")
+	}
+
 	usersCol := db.Collection("users")
-
-	// Unique email index
-	emailIndex := mongo.IndexModel{
-		Keys: bson.D{{Key: "email", Value: 1}},
-		Options: options.Index().
-			SetUnique(true).
-			SetName("idx_users_email_unique"),
-	}
-
-	// Partial unique google_id index
-	googleIDIndex := mongo.IndexModel{
-		Keys: bson.D{{Key: "google_id", Value: 1}},
-		Options: options.Index().
-			SetUnique(true).
-			SetPartialFilterExpression(bson.D{
-				{Key: "google_id", Value: bson.D{{Key: "$type", Value: "string"}}},
-			}).
-			SetName("idx_users_google_id_partial_unique"),
-	}
-
-	if _, err := usersCol.Indexes().CreateMany(ctx, []mongo.IndexModel{emailIndex, googleIDIndex}); err != nil {
+	if _, err := usersCol.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{
+			Keys: bson.D{{Key: "email", Value: 1}},
+			Options: options.Index().
+				SetUnique(true).
+				SetName("idx_users_email_unique"),
+		},
+		{
+			Keys: bson.D{{Key: "google_id", Value: 1}},
+			Options: options.Index().
+				SetUnique(true).
+				SetPartialFilterExpression(bson.D{
+					{Key: "google_id", Value: bson.D{{Key: "$type", Value: "string"}}},
+				}).
+				SetName("idx_users_google_id_partial_unique"),
+		},
+	}); err != nil {
 		return fmt.Errorf("failed to create users indexes: %w", err)
 	}
 
-	// Goals collection indexes
 	goalsCol := db.Collection("goals")
-	userGoalsIndex := mongo.IndexModel{
+	if _, err := goalsCol.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{
 			{Key: "user_id", Value: 1},
 			{Key: "is_completed", Value: 1},
 		},
 		Options: options.Index().SetName("idx_goals_user_completed"),
+	}); err != nil {
+		return fmt.Errorf("failed to create goals indexes: %w", err)
 	}
-	goalsCol.Indexes().CreateOne(ctx, userGoalsIndex)
 
-	// Trackers collection indexes
 	trackersCol := db.Collection("trackers")
-	userTrackersIndex := mongo.IndexModel{
+	if _, err := trackersCol.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{
 			{Key: "user_id", Value: 1},
 			{Key: "is_archived", Value: 1},
 		},
 		Options: options.Index().SetName("idx_trackers_user_archived"),
+	}); err != nil {
+		return fmt.Errorf("failed to create trackers indexes: %w", err)
 	}
-	trackersCol.Indexes().CreateOne(ctx, userTrackersIndex)
 
-	// Daily Occurrences collection indexes
 	occurrencesCol := db.Collection("daily_occurrences")
-	userOccurrencesIndex := mongo.IndexModel{
-		Keys: bson.D{
-			{Key: "user_id", Value: 1},
-			{Key: "occurrence_date", Value: -1},
+	if _, err := occurrencesCol.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{
+			Keys: bson.D{
+				{Key: "user_id", Value: 1},
+				{Key: "occurrence_date", Value: -1},
+			},
+			Options: options.Index().SetName("idx_occurrences_user_date"),
 		},
-		Options: options.Index().SetName("idx_occurrences_user_date"),
-	}
-	trackerOccurrencesIndex := mongo.IndexModel{
-		Keys: bson.D{
-			{Key: "tracker_id", Value: 1},
-			{Key: "occurrence_date", Value: 1},
+		{
+			Keys: bson.D{
+				{Key: "tracker_id", Value: 1},
+				{Key: "schedule_id", Value: 1},
+				{Key: "occurrence_date", Value: 1},
+			},
+			Options: options.Index().
+				SetUnique(true).
+				SetName("idx_occurrences_tracker_schedule_date_unique"),
 		},
-		Options: options.Index().SetName("idx_occurrences_tracker_date"),
+	}); err != nil {
+		return fmt.Errorf("failed to create daily_occurrences indexes: %w", err)
 	}
-	occurrencesCol.Indexes().CreateMany(ctx, []mongo.IndexModel{userOccurrencesIndex, trackerOccurrencesIndex})
 
-	// Focus sessions collection indexes
+	entriesCol := db.Collection("activity_entries")
+	if _, err := entriesCol.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{
+			Keys: bson.D{
+				{Key: "occurrence_id", Value: 1},
+				{Key: "created_at", Value: 1},
+			},
+			Options: options.Index().SetName("idx_entries_occurrence_created"),
+		},
+		{
+			Keys: bson.D{
+				{Key: "user_id", Value: 1},
+				{Key: "created_at", Value: -1},
+			},
+			Options: options.Index().SetName("idx_entries_user_created"),
+		},
+	}); err != nil {
+		return fmt.Errorf("failed to create activity_entries indexes: %w", err)
+	}
+
 	focusCol := db.Collection("focus_sessions")
-	userFocusIndex := mongo.IndexModel{
+	if _, err := focusCol.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{
 			{Key: "user_id", Value: 1},
-			{Key: "started_at", Value: -1},
+			{Key: "completed_at", Value: -1},
 		},
-		Options: options.Index().SetName("idx_focus_user_started"),
+		Options: options.Index().SetName("idx_focus_user_completed"),
+	}); err != nil {
+		return fmt.Errorf("failed to create focus_sessions indexes: %w", err)
 	}
-	focusCol.Indexes().CreateOne(ctx, userFocusIndex)
 
 	return nil
 }

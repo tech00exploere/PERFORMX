@@ -17,6 +17,9 @@ type focusRepository struct {
 }
 
 func NewFocusRepository(db *mongo.Database) repositories.FocusRepository {
+	if db == nil {
+		return nil
+	}
 	return &focusRepository{collection: db.Collection("focus_sessions")}
 }
 

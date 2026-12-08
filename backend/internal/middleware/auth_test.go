@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func setupMiddlewareTestRouter(cfg *config.Config) *gin.Engine {
@@ -23,7 +24,7 @@ func setupMiddlewareTestRouter(cfg *config.Config) *gin.Engine {
 		if !ok {
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"user_id": userID})
+		c.JSON(http.StatusOK, gin.H{"user_id": userID.Hex()})
 	})
 	return r
 }
@@ -47,9 +48,10 @@ func signTestToken(t *testing.T, method jwt.SigningMethod, secret string, claims
 func TestAuthMiddleware_ValidHS256Token(t *testing.T) {
 	cfg := testAuthConfig()
 	router := setupMiddlewareTestRouter(cfg)
+	userHex := bson.NewObjectID().Hex()
 
 	token := signTestToken(t, jwt.SigningMethodHS256, cfg.JWTSecret, AuthClaims{
-		UserID: 42,
+		UserID: userHex,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 		},
@@ -63,15 +65,19 @@ func TestAuthMiddleware_ValidHS256Token(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d (%s)", w.Code, w.Body.String())
 	}
+	if !strings.Contains(w.Body.String(), userHex) {
+		t.Fatalf("expected user hex %s in body, got %s", userHex, w.Body.String())
+	}
 }
 
 func TestAuthMiddleware_RejectsInvalidTokens(t *testing.T) {
 	cfg := testAuthConfig()
 	router := setupMiddlewareTestRouter(cfg)
+	validUserHex := bson.NewObjectID().Hex()
 
 	unsignedNone := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`)) +
 		"." +
-		base64.RawURLEncoding.EncodeToString([]byte(`{"user_id":1,"exp":4102444800}`)) +
+		base64.RawURLEncoding.EncodeToString([]byte(`{"user_id":"`+validUserHex+`","exp":4102444800}`)) +
 		"."
 
 	cases := []struct {
@@ -85,7 +91,7 @@ func TestAuthMiddleware_RejectsInvalidTokens(t *testing.T) {
 		{
 			name: "expired token",
 			header: "Bearer " + signTestToken(t, jwt.SigningMethodHS256, cfg.JWTSecret, AuthClaims{
-				UserID: 1,
+				UserID: validUserHex,
 				RegisteredClaims: jwt.RegisteredClaims{
 					ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Minute)),
 				},
@@ -94,13 +100,13 @@ func TestAuthMiddleware_RejectsInvalidTokens(t *testing.T) {
 		{
 			name: "missing exp claim",
 			header: "Bearer " + signTestToken(t, jwt.SigningMethodHS256, cfg.JWTSecret, AuthClaims{
-				UserID: 1,
+				UserID: validUserHex,
 			}),
 		},
 		{
 			name: "wrong secret",
 			header: "Bearer " + signTestToken(t, jwt.SigningMethodHS256, strings.Repeat("z", 32), AuthClaims{
-				UserID: 1,
+				UserID: validUserHex,
 				RegisteredClaims: jwt.RegisteredClaims{
 					ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 				},
@@ -109,16 +115,25 @@ func TestAuthMiddleware_RejectsInvalidTokens(t *testing.T) {
 		{
 			name: "disallowed HS512 algorithm",
 			header: "Bearer " + signTestToken(t, jwt.SigningMethodHS512, cfg.JWTSecret, AuthClaims{
-				UserID: 1,
+				UserID: validUserHex,
 				RegisteredClaims: jwt.RegisteredClaims{
 					ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 				},
 			}),
 		},
 		{
-			name: "zero user_id",
+			name: "empty user_id",
 			header: "Bearer " + signTestToken(t, jwt.SigningMethodHS256, cfg.JWTSecret, AuthClaims{
-				UserID: 0,
+				UserID: "",
+				RegisteredClaims: jwt.RegisteredClaims{
+					ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+				},
+			}),
+		},
+		{
+			name: "invalid hex user_id",
+			header: "Bearer " + signTestToken(t, jwt.SigningMethodHS256, cfg.JWTSecret, AuthClaims{
+				UserID: "not-a-valid-objectid",
 				RegisteredClaims: jwt.RegisteredClaims{
 					ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 				},
@@ -161,15 +176,15 @@ func TestAuthMiddleware_MissingSecretFailsClosed(t *testing.T) {
 func TestUserIDFromContext_InvalidValuesAbortWith401(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	for _, name := range []string{"missing", "wrong_type", "zero"} {
+	for _, name := range []string{"missing", "wrong_type", "zero_oid"} {
 		t.Run(name, func(t *testing.T) {
 			r := gin.New()
 			r.GET("/test", func(c *gin.Context) {
 				switch name {
 				case "wrong_type":
 					c.Set(ContextUserIDKey, "123")
-				case "zero":
-					c.Set(ContextUserIDKey, uint(0))
+				case "zero_oid":
+					c.Set(ContextUserIDKey, bson.ZeroObjectID)
 				}
 				if _, ok := UserIDFromContext(c); !ok {
 					return

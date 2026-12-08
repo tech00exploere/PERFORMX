@@ -18,6 +18,9 @@ type userRepository struct {
 }
 
 func NewUserRepository(db *mongo.Database) repositories.UserRepository {
+	if db == nil {
+		return nil
+	}
 	return &userRepository{collection: db.Collection("users")}
 }
 

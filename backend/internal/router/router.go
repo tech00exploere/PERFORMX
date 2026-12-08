@@ -1,9 +1,12 @@
 package router
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"performax/backend/internal/config"
+	"performax/backend/internal/database"
 	"performax/backend/internal/handlers"
 	"performax/backend/internal/middleware"
 	"performax/backend/internal/repositories/mongodb"
@@ -42,12 +45,40 @@ func SetupRouter(cfg *config.Config, db *mongo.Database) *gin.Engine {
 		c.Next()
 	})
 
-	// Health Check
+	// Health Check (pings local/remote MongoDB when configured)
 	r.GET("/health", func(c *gin.Context) {
+		if db == nil {
+			c.JSON(http.StatusOK, gin.H{
+				"status":       "degraded",
+				"app":          "PERFORMX REST API (MongoDB)",
+				"version":      "1.0.0",
+				"database":     "mongodb",
+				"db_connected": false,
+			})
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+		defer cancel()
+		if err := database.PingMongoDB(ctx, db); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{
+				"status":       "unhealthy",
+				"app":          "PERFORMX REST API (MongoDB)",
+				"version":      "1.0.0",
+				"database":     "mongodb",
+				"db_connected": false,
+				"error":        err.Error(),
+			})
+			return
+		}
+
 		c.JSON(http.StatusOK, gin.H{
-			"status":  "healthy",
-			"app":     "PERFORMX REST API (MongoDB)",
-			"version": "1.0.0",
+			"status":       "healthy",
+			"app":          "PERFORMX REST API (MongoDB)",
+			"version":      "1.0.0",
+			"database":     "mongodb",
+			"db_name":      db.Name(),
+			"db_connected": true,
 		})
 	})
 

@@ -8,10 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"performax/backend/internal/middleware"
 	"performax/backend/internal/models"
 	"performax/backend/internal/services"
 
 	"github.com/gin-gonic/gin"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type mockGeminiService struct {
@@ -29,10 +31,10 @@ func (m *mockGeminiService) GenerateRAGCompletion(ctx context.Context, userQuery
 func TestAIAgentDBUnavailable(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	handler := NewAIAgentHandler(nil, nil)
+	handler := NewAIAgentHandler(nil, nil, nil, nil)
 
 	r.Use(func(c *gin.Context) {
-		c.Set("user_id", uint(1))
+		c.Set(middleware.ContextUserIDKey, bson.NewObjectID())
 		c.Next()
 	})
 
@@ -45,17 +47,17 @@ func TestAIAgentDBUnavailable(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	if w.Code != http.StatusServiceUnavailable {
-		t.Fatalf("Expected status code 503 Service Unavailable when DB is nil, got %d", w.Code)
+		t.Fatalf("Expected status code 503 Service Unavailable when repos are nil, got %d", w.Code)
 	}
 }
 
 func TestAIAgentBlankQueryValidation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	handler := NewAIAgentHandler(nil, nil)
+	handler := NewAIAgentHandler(nil, nil, nil, nil)
 
 	r.Use(func(c *gin.Context) {
-		c.Set("user_id", uint(1))
+		c.Set(middleware.ContextUserIDKey, bson.NewObjectID())
 		c.Next()
 	})
 
@@ -72,7 +74,7 @@ func TestAIAgentBlankQueryValidation(t *testing.T) {
 	}
 
 	var res map[string]interface{}
-	json.Unmarshal(w.Body.Bytes(), &res)
+	_ = json.Unmarshal(w.Body.Bytes(), &res)
 	if res["error"] != "Query cannot be blank" {
 		t.Fatalf("Expected 'Query cannot be blank' error message, got %v", res["error"])
 	}
@@ -90,10 +92,10 @@ func TestAIAgentGeminiMockCompletion(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	handler := NewAIAgentHandlerWithService(nil, nil, mockService)
+	handler := NewAIAgentHandlerWithService(nil, nil, nil, nil, mockService)
 
 	r.Use(func(c *gin.Context) {
-		c.Set("user_id", uint(1))
+		c.Set(middleware.ContextUserIDKey, bson.NewObjectID())
 		c.Next()
 	})
 
@@ -105,8 +107,7 @@ func TestAIAgentGeminiMockCompletion(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(w, req)
 
-	// Will return 503 because DB is nil, preserving DB safety invariant
 	if w.Code != http.StatusServiceUnavailable {
-		t.Fatalf("Expected 503 when DB is nil, got %d", w.Code)
+		t.Fatalf("Expected 503 when repos are nil, got %d", w.Code)
 	}
 }

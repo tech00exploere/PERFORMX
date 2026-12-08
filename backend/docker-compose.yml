@@ -3,17 +3,24 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    container_name: performax_api
     ports:
       - "8080:8080"
     environment:
       - PORT=8080
       - GIN_MODE=${GIN_MODE:-debug}
-      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/?replicaSet=rs0}
+      - MONGODB_URI=mongodb://mongo:27017
       - MONGODB_NAME=${MONGODB_NAME:-performax_db}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
       - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:8080}
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.8-flash}
+      - GOOGLE_PROJECT_ID=${GOOGLE_PROJECT_ID:-758111098264}
+      - GOOGLE_PROJECT_NAME=${GOOGLE_PROJECT_NAME:-performx}
+      - GOOGLE_WEB_CLIENT_ID=${GOOGLE_WEB_CLIENT_ID:-}
+      - GOOGLE_ALLOWED_CLIENT_IDS=${GOOGLE_ALLOWED_CLIENT_IDS:-}
     depends_on:
       mongo:
         condition: service_healthy
@@ -22,15 +29,15 @@ services:
     restart: unless-stopped
 
   mongo:
-    image: mongo:8.0
+    image: mongo:7
     container_name: performax_mongo
-    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    command: ["mongod", "--bind_ip_all"]
     ports:
       - "27017:27017"
     volumes:
       - mongo_data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "try { rs.status().ok } catch(e) { rs.initiate(); 1 }"]
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 5s
       timeout: 5s
       retries: 10

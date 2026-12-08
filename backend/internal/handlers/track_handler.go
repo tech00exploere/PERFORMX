@@ -324,6 +324,10 @@ func (h *TrackHandler) LogActivityEntry(c *gin.Context) {
 	}
 
 	if err := h.trackRepo.LogActivity(c.Request.Context(), userID, occID, status, req.MeasuredValue, req.Notes); err != nil {
+		if strings.Contains(err.Error(), "not found") {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Occurrence not found"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to log activity entry"})
 		return
 	}
@@ -366,6 +370,10 @@ func (h *TrackHandler) CheckInCheckOut(c *gin.Context) {
 
 	entry, err := h.trackRepo.CheckInCheckOut(c.Request.Context(), userID, occID, action, req.Notes)
 	if err != nil {
+		if strings.Contains(err.Error(), "not found") {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Occurrence not found"})
+			return
+		}
 		if strings.Contains(err.Error(), "no open check-in") || strings.Contains(err.Error(), "already has an open check-in") {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return

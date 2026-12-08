@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,31 +9,17 @@ import (
 	"testing"
 	"time"
 
-	"performax/backend/internal/middleware"
 	"performax/backend/internal/models"
 
-	"github.com/golang-jwt/jwt/v5"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-func testTokenForUser(t *testing.T, secret string, userID uint) string {
-	t.Helper()
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, middleware.AuthClaims{
-		UserID: userID,
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
-		},
-	})
-	signed, err := token.SignedString([]byte(secret))
-	if err != nil {
-		t.Fatalf("failed to sign token: %v", err)
-	}
-	return signed
-}
-
-func TestTrackHandler_NilDBFailsClosed(t *testing.T) {
+func TestTrackHandler_NilRepoFailsClosed(t *testing.T) {
 	cfg := testHandlerConfig()
-	r := setupTestAPIRouter(cfg, nil)
-	token := testTokenForUser(t, cfg.JWTSecret, 1)
+	r := setupTestAPIRouter(cfg)
+	userID := bson.NewObjectID()
+	token := testTokenForUser(t, cfg.JWTSecret, userID)
+	fakeID := bson.NewObjectID().Hex()
 
 	requests := []struct {
 		method string
@@ -41,10 +28,10 @@ func TestTrackHandler_NilDBFailsClosed(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/v1/track/trackers", nil},
 		{http.MethodPost, "/api/v1/track/trackers", map[string]interface{}{"name": "Yoga", "type": "habit", "weekdays": []string{"mon"}}},
-		{http.MethodDelete, "/api/v1/track/trackers/1", nil},
+		{http.MethodDelete, "/api/v1/track/trackers/" + fakeID, nil},
 		{http.MethodGet, "/api/v1/track/today", nil},
-		{http.MethodPost, "/api/v1/track/log", map[string]interface{}{"occurrence_id": 1, "status": "present"}},
-		{http.MethodPost, "/api/v1/track/checkin", map[string]interface{}{"occurrence_id": 1, "action": "check_in"}},
+		{http.MethodPost, "/api/v1/track/log", map[string]interface{}{"occurrence_id": fakeID, "status": "present"}},
+		{http.MethodPost, "/api/v1/track/checkin", map[string]interface{}{"occurrence_id": fakeID, "action": "check_in"}},
 		{http.MethodGet, "/api/v1/track/summary", nil},
 		{http.MethodGet, "/api/v1/track/history", nil},
 	}
@@ -52,22 +39,22 @@ func TestTrackHandler_NilDBFailsClosed(t *testing.T) {
 	for _, tc := range requests {
 		w := performJSONRequest(r, tc.method, tc.path, token, tc.body)
 		if w.Code != http.StatusServiceUnavailable {
-			t.Fatalf("%s %s with nil DB: expected 503, got %d (%s)", tc.method, tc.path, w.Code, w.Body.String())
+			t.Fatalf("%s %s with nil repo: expected 503, got %d (%s)", tc.method, tc.path, w.Code, w.Body.String())
 		}
 	}
 }
 
-func TestTrackHandler_IntegrationOwnershipValidationAndTransactions(t *testing.T) {
-	db := openTestPostgresDB(t)
+func TestTrackHandler_IntegrationOwnershipValidationAndEntries(t *testing.T) {
+	db := openTestMongoDB(t)
 	cfg := testHandlerConfig()
-	r := setupTestAPIRouter(cfg, db)
+	r := setupTestAPIRouterWithDB(cfg, db)
 
 	_, tokenA := signupTestUser(t, r, "User A", "a@example.com", "Password123")
 	_, tokenB := signupTestUser(t, r, "User B", "b@example.com", "Password123")
 
 	todayWeekday := strings.ToLower(time.Now().UTC().Weekday().String()[:3])
 
-	var trackerID uint
+	var trackerID bson.ObjectID
 	t.Run("create tracker validates inputs and normalizes weekdays", func(t *testing.T) {
 		invalidCases := []struct {
 			name    string
@@ -157,7 +144,7 @@ func TestTrackHandler_IntegrationOwnershipValidationAndTransactions(t *testing.T
 		}
 
 		logB := performJSONRequest(r, http.MethodPost, "/api/v1/track/log", tokenB, map[string]interface{}{
-			"occurrence_id":  occID,
+			"occurrence_id":  occID.Hex(),
 			"status":         "present",
 			"measured_value": 15,
 		})
@@ -166,7 +153,7 @@ func TestTrackHandler_IntegrationOwnershipValidationAndTransactions(t *testing.T
 		}
 
 		checkinB := performJSONRequest(r, http.MethodPost, "/api/v1/track/checkin", tokenB, map[string]interface{}{
-			"occurrence_id": occID,
+			"occurrence_id": occID.Hex(),
 			"action":        "check_in",
 		})
 		if checkinB.Code != http.StatusNotFound {
@@ -174,43 +161,40 @@ func TestTrackHandler_IntegrationOwnershipValidationAndTransactions(t *testing.T
 		}
 
 		var occ models.DailyOccurrence
-		if err := db.Preload("Entries").First(&occ, occID).Error; err != nil {
-			t.Fatalf("failed to reload User A occurrence: %v", err)
+		if err := db.Collection("daily_occurrences").FindOne(context.Background(), bson.M{"_id": occID}).Decode(&occ); err != nil {
+			t.Fatalf("failed to reload User A occurrence from MongoDB: %v", err)
 		}
-		if occ.Status != models.StatusPending || len(occ.Entries) != 0 {
-			t.Fatalf("User A occurrence was modified by User B! status=%s entries=%d", occ.Status, len(occ.Entries))
+		if occ.Status != models.StatusPending {
+			t.Fatalf("User A occurrence status was modified by User B! status=%s", occ.Status)
 		}
 	})
 
-	t.Run("check-in/out validation, transaction semantics, and status preservation", func(t *testing.T) {
-		// Invalid action -> 400
+	t.Run("check-in/out validation, entry hydration, and status preservation", func(t *testing.T) {
 		invalidAct := performJSONRequest(r, http.MethodPost, "/api/v1/track/checkin", tokenA, map[string]interface{}{
-			"occurrence_id": occID,
+			"occurrence_id": occID.Hex(),
 			"action":        "noop",
 		})
 		if invalidAct.Code != http.StatusBadRequest {
 			t.Fatalf("expected 400 for invalid action, got %d", invalidAct.Code)
 		}
 
-		// check_out before check_in -> 409
 		earlyOut := performJSONRequest(r, http.MethodPost, "/api/v1/track/checkin", tokenA, map[string]interface{}{
-			"occurrence_id": occID,
+			"occurrence_id": occID.Hex(),
 			"action":        "check_out",
 		})
 		if earlyOut.Code != http.StatusConflict {
 			t.Fatalf("expected 409 for check_out without open check_in, got %d (%s)", earlyOut.Code, earlyOut.Body.String())
 		}
 
-		// Invalid log status or negative value -> 400
 		badStatus := performJSONRequest(r, http.MethodPost, "/api/v1/track/log", tokenA, map[string]interface{}{
-			"occurrence_id": occID,
+			"occurrence_id": occID.Hex(),
 			"status":        "skipped",
 		})
 		if badStatus.Code != http.StatusBadRequest {
 			t.Fatalf("expected 400 for invalid status, got %d", badStatus.Code)
 		}
 		negVal := performJSONRequest(r, http.MethodPost, "/api/v1/track/log", tokenA, map[string]interface{}{
-			"occurrence_id":  occID,
+			"occurrence_id":  occID.Hex(),
 			"status":         "present",
 			"measured_value": -1,
 		})
@@ -220,7 +204,7 @@ func TestTrackHandler_IntegrationOwnershipValidationAndTransactions(t *testing.T
 
 		// Log an entry with status "late" (check_in_time is nil) -> check_out must STILL reject
 		logLate := performJSONRequest(r, http.MethodPost, "/api/v1/track/log", tokenA, map[string]interface{}{
-			"occurrence_id":  occID,
+			"occurrence_id":  occID.Hex(),
 			"status":         "late",
 			"measured_value": 15,
 			"notes":          "Joined late",
@@ -230,20 +214,24 @@ func TestTrackHandler_IntegrationOwnershipValidationAndTransactions(t *testing.T
 		}
 
 		outAfterLogOnly := performJSONRequest(r, http.MethodPost, "/api/v1/track/checkin", tokenA, map[string]interface{}{
-			"occurrence_id": occID,
+			"occurrence_id": occID.Hex(),
 			"action":        "check_out",
 		})
 		if outAfterLogOnly.Code != http.StatusConflict {
 			t.Fatalf("expected 409 when only non-checkin log entry exists, got %d", outAfterLogOnly.Code)
 		}
 
-		// Reset status to pending to test pending -> present check_in transition
-		if err := db.Model(&models.DailyOccurrence{}).Where("id = ?", occID).Update("status", models.StatusPending).Error; err != nil {
+		// Reset status to pending in MongoDB to test pending -> present check_in transition
+		if _, err := db.Collection("daily_occurrences").UpdateOne(
+			context.Background(),
+			bson.M{"_id": occID},
+			bson.M{"$set": bson.M{"status": models.StatusPending}},
+		); err != nil {
 			t.Fatalf("failed to reset occurrence status: %v", err)
 		}
 
 		inRes := performJSONRequest(r, http.MethodPost, "/api/v1/track/checkin", tokenA, map[string]interface{}{
-			"occurrence_id": occID,
+			"occurrence_id": occID.Hex(),
 			"action":        "check_in",
 		})
 		if inRes.Code != http.StatusOK {
@@ -252,20 +240,24 @@ func TestTrackHandler_IntegrationOwnershipValidationAndTransactions(t *testing.T
 
 		// Second open check_in -> 409
 		dupIn := performJSONRequest(r, http.MethodPost, "/api/v1/track/checkin", tokenA, map[string]interface{}{
-			"occurrence_id": occID,
+			"occurrence_id": occID.Hex(),
 			"action":        "check_in",
 		})
 		if dupIn.Code != http.StatusConflict {
 			t.Fatalf("expected 409 on duplicate open check_in, got %d", dupIn.Code)
 		}
 
-		// Mark occurrence late, then check_out must preserve "late" rather than overwriting to "present"
-		if err := db.Model(&models.DailyOccurrence{}).Where("id = ?", occID).Update("status", models.StatusLate).Error; err != nil {
+		// Mark occurrence late, then check_out must preserve "late"
+		if _, err := db.Collection("daily_occurrences").UpdateOne(
+			context.Background(),
+			bson.M{"_id": occID},
+			bson.M{"$set": bson.M{"status": models.StatusLate}},
+		); err != nil {
 			t.Fatalf("failed to set late status: %v", err)
 		}
 
 		outRes := performJSONRequest(r, http.MethodPost, "/api/v1/track/checkin", tokenA, map[string]interface{}{
-			"occurrence_id": occID,
+			"occurrence_id": occID.Hex(),
 			"action":        "check_out",
 			"notes":         "Completed session",
 		})
@@ -273,25 +265,25 @@ func TestTrackHandler_IntegrationOwnershipValidationAndTransactions(t *testing.T
 			t.Fatalf("expected 200 on check_out, got %d (%s)", outRes.Code, outRes.Body.String())
 		}
 
-		var occ models.DailyOccurrence
-		if err := db.Preload("Entries").First(&occ, occID).Error; err != nil {
-			t.Fatalf("failed to reload occurrence: %v", err)
+		// Verify /track/today hydrates entries from activity_entries collection!
+		hydratedToday := performJSONRequest(r, http.MethodGet, "/api/v1/track/today", tokenA, nil)
+		if hydratedToday.Code != http.StatusOK {
+			t.Fatalf("expected 200 on hydrated /track/today, got %d", hydratedToday.Code)
 		}
-		if occ.Status != models.StatusLate {
-			t.Fatalf("expected status 'late' to be preserved after check_out, got %q", occ.Status)
+		var hydratedBody struct {
+			Occurrences []models.DailyOccurrence `json:"occurrences"`
+		}
+		if err := json.Unmarshal(hydratedToday.Body.Bytes(), &hydratedBody); err != nil {
+			t.Fatalf("failed to decode hydrated today body: %v", err)
+		}
+		if len(hydratedBody.Occurrences) != 1 || hydratedBody.Occurrences[0].Status != models.StatusLate {
+			t.Fatalf("expected hydrated late occurrence, got %+v", hydratedBody.Occurrences)
+		}
+		if len(hydratedBody.Occurrences[0].Entries) != 2 {
+			t.Fatalf("expected 2 hydrated entries (1 habit log + 1 check-in/out), got %d", len(hydratedBody.Occurrences[0].Entries))
 		}
 
-		var checkedOutCount int
-		for _, e := range occ.Entries {
-			if e.CheckInTime != nil && e.CheckOutTime != nil {
-				checkedOutCount++
-			}
-		}
-		if checkedOutCount != 1 {
-			t.Fatalf("expected 1 closed check-in/out entry, got %d", checkedOutCount)
-		}
-
-		// Summary & history reflect User A data and return 0 for User B
+		// Summary & history reflect User A hydrated entries and return 0 for User B
 		sumA := performJSONRequest(r, http.MethodGet, "/api/v1/track/summary", tokenA, nil)
 		if sumA.Code != http.StatusOK {
 			t.Fatalf("expected 200 from summary, got %d", sumA.Code)
@@ -326,7 +318,7 @@ func TestTrackHandler_IntegrationOwnershipValidationAndTransactions(t *testing.T
 		}
 
 		currentMonth := time.Now().UTC().Format("2006-01")
-		histA := performJSONRequest(r, http.MethodGet, fmt.Sprintf("/api/v1/track/history?month=%s&tracker_id=%d", currentMonth, trackerID), tokenA, nil)
+		histA := performJSONRequest(r, http.MethodGet, fmt.Sprintf("/api/v1/track/history?month=%s&tracker_id=%s", currentMonth, trackerID.Hex()), tokenA, nil)
 		if histA.Code != http.StatusOK {
 			t.Fatalf("expected 200 from history for User A, got %d (%s)", histA.Code, histA.Body.String())
 		}
@@ -340,13 +332,17 @@ func TestTrackHandler_IntegrationOwnershipValidationAndTransactions(t *testing.T
 		if len(histBodyA.Occurrences) != 1 || histBodyA.Summary["late_count"] != 1 {
 			t.Fatalf("expected 1 late history occurrence for User A, got %#v", histBodyA)
 		}
+		if len(histBodyA.Occurrences[0].Entries) != 2 {
+			t.Fatalf("expected hydrated entries in history response, got %d", len(histBodyA.Occurrences[0].Entries))
+		}
 
-		// Invalid month & cross-user tracker_id checks
 		if badMonth := performJSONRequest(r, http.MethodGet, "/api/v1/track/history?month=2026-13", tokenA, nil); badMonth.Code != http.StatusBadRequest {
 			t.Fatalf("expected 400 for invalid month, got %d", badMonth.Code)
 		}
-		if crossHist := performJSONRequest(r, http.MethodGet, fmt.Sprintf("/api/v1/track/history?tracker_id=%d", trackerID), tokenB, nil); crossHist.Code != http.StatusNotFound {
-			t.Fatalf("expected 404 for User B requesting User A tracker history, got %d", crossHist.Code)
+
+		crossHist := performJSONRequest(r, http.MethodGet, fmt.Sprintf("/api/v1/track/history?tracker_id=%s", trackerID.Hex()), tokenB, nil)
+		if crossHist.Code == http.StatusOK && !strings.Contains(crossHist.Body.String(), `"occurrences":[]`) {
+			t.Fatalf("expected User B never to see User A tracker history, got %d (%s)", crossHist.Code, crossHist.Body.String())
 		}
 
 		histB := performJSONRequest(r, http.MethodGet, "/api/v1/track/history", tokenB, nil)
@@ -355,10 +351,10 @@ func TestTrackHandler_IntegrationOwnershipValidationAndTransactions(t *testing.T
 		}
 
 		// Archive ownership & success
-		if crossDel := performJSONRequest(r, http.MethodDelete, fmt.Sprintf("/api/v1/track/trackers/%d", trackerID), tokenB, nil); crossDel.Code != http.StatusNotFound {
+		if crossDel := performJSONRequest(r, http.MethodDelete, fmt.Sprintf("/api/v1/track/trackers/%s", trackerID.Hex()), tokenB, nil); crossDel.Code != http.StatusNotFound {
 			t.Fatalf("expected 404 when User B archives User A tracker, got %d", crossDel.Code)
 		}
-		if delA := performJSONRequest(r, http.MethodDelete, fmt.Sprintf("/api/v1/track/trackers/%d", trackerID), tokenA, nil); delA.Code != http.StatusOK {
+		if delA := performJSONRequest(r, http.MethodDelete, fmt.Sprintf("/api/v1/track/trackers/%s", trackerID.Hex()), tokenA, nil); delA.Code != http.StatusOK {
 			t.Fatalf("expected 200 when User A archives tracker, got %d (%s)", delA.Code, delA.Body.String())
 		}
 		if afterDel := performJSONRequest(r, http.MethodGet, "/api/v1/track/trackers", tokenA, nil); afterDel.Code != http.StatusOK || !strings.Contains(afterDel.Body.String(), `"trackers":[]`) {

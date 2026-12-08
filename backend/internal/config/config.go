@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -35,15 +34,50 @@ type Config struct {
 	GoogleAllowedClientIDs []string
 }
 
+func loadDotEnvFile() {
+	paths := []string{".env", "../.env", "backend/.env"}
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		lines := strings.Split(string(data), "\n")
+		for _, line := range lines {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			parts := strings.SplitN(line, "=", 2)
+			if len(parts) == 2 {
+				key := strings.TrimSpace(parts[0])
+				val := strings.TrimSpace(parts[1])
+				if _, exists := os.LookupEnv(key); !exists {
+					os.Setenv(key, val)
+				}
+			}
+		}
+		break
+	}
+}
+
 func LoadConfig() (*Config, error) {
+	loadDotEnvFile()
+
 	jwtSecret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
 	if len(jwtSecret) < MinJWTSecretLength {
 		return nil, fmt.Errorf("JWT_SECRET must be set and at least %d characters", MinJWTSecretLength)
 	}
 
-	dbPassword := os.Getenv("DB_PASSWORD")
-	if dbPassword == "" {
-		return nil, errors.New("DB_PASSWORD must be set")
+	mongoURI := strings.TrimSpace(getEnv("MONGODB_URI", "mongodb://localhost:27017"))
+	mongoName := strings.TrimSpace(getEnv("MONGODB_NAME", "performax_db"))
+
+	mongoTimeoutSecs := 30
+	if rawTimeout := strings.TrimSpace(os.Getenv("MONGO_TIMEOUT_SECS")); rawTimeout != "" {
+		parsed, err := strconv.Atoi(rawTimeout)
+		if err != nil || parsed <= 0 {
+			return nil, fmt.Errorf("MONGO_TIMEOUT_SECS must be a positive integer, got %q", rawTimeout)
+		}
+		mongoTimeoutSecs = parsed
 	}
 
 	dbSSLMode := strings.TrimSpace(getEnv("DB_SSLMODE", "require"))
@@ -73,13 +107,13 @@ func LoadConfig() (*Config, error) {
 		DBHost:                 getEnv("DB_HOST", "localhost"),
 		DBPort:                 getEnv("DB_PORT", "5432"),
 		DBUser:                 getEnv("DB_USER", "postgres"),
-		DBPassword:             dbPassword,
+		DBPassword:             os.Getenv("DB_PASSWORD"),
 		DBName:                 getEnv("DB_NAME", "performax_db"),
 		DBSSLMode:              dbSSLMode,
 		DBConnectTimeout:       connectTimeout,
-		MongoDBURI:             getEnv("MONGODB_URI", "mongodb://localhost:27017/?replicaSet=rs0"),
-		MongoDBName:            getEnv("MONGODB_NAME", "performax_db"),
-		MongoTimeoutSecs:       30,
+		MongoDBURI:             mongoURI,
+		MongoDBName:            mongoName,
+		MongoTimeoutSecs:       mongoTimeoutSecs,
 		JWTSecret:              jwtSecret,
 		CORSAllowedOrigins:     parseCSV(os.Getenv("CORS_ALLOWED_ORIGINS")),
 		RedisHost:              getEnv("REDIS_HOST", "localhost"),

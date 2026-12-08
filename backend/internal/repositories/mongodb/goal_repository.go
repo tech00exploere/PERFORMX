@@ -18,6 +18,9 @@ type goalRepository struct {
 }
 
 func NewGoalRepository(db *mongo.Database) repositories.GoalRepository {
+	if db == nil {
+		return nil
+	}
 	return &goalRepository{collection: db.Collection("goals")}
 }
 
