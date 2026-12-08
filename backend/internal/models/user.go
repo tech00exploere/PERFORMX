@@ -34,7 +34,8 @@ type LoginRequest struct {
 }
 
 type GoogleAuthRequest struct {
-	IDToken string `json:"id_token" binding:"required"`
+	IDToken     string `json:"id_token"`
+	AccessToken string `json:"access_token"`
 }
 
 type AuthResponse struct {

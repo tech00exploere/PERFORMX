@@ -159,7 +159,7 @@ func (h *AuthHandler) GoogleAuth(c *gin.Context) {
 		return
 	}
 
-	identity, err := h.googleVerifier.VerifyIDToken(c.Request.Context(), req.IDToken)
+	identity, err := h.googleVerifier.VerifyToken(c.Request.Context(), req.IDToken, req.AccessToken)
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 		return

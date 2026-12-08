@@ -19,7 +19,7 @@ type mockGoogleVerifier struct {
 	err      error
 }
 
-func (m *mockGoogleVerifier) VerifyIDToken(ctx context.Context, idToken string) (*services.GoogleIdentity, error) {
+func (m *mockGoogleVerifier) VerifyToken(ctx context.Context, idToken, accessToken string) (*services.GoogleIdentity, error) {
 	if m.err != nil {
 		return nil, m.err
 	}

@@ -153,18 +153,23 @@ class AuthNotifier extends Notifier<AuthState> {
 
       final googleAuth = await googleUser.authentication;
       final idToken = googleAuth.idToken;
+      final accessToken = googleAuth.accessToken;
 
-      if (idToken == null || idToken.isEmpty) {
+      if ((idToken == null || idToken.isEmpty) &&
+          (accessToken == null || accessToken.isEmpty)) {
         state = state.copyWith(
           errorMessage:
-              'Google ID token unavailable on Web. Please verify Google Web OAuth Client ID setup in Google Cloud Console.',
+              'Google authentication tokens unavailable. Please check Google OAuth setup.',
         );
         return false;
       }
 
       return await _authenticate(
         ApiEndpoints.googleAuth,
-        {'id_token': idToken},
+        {
+          'id_token': idToken ?? '',
+          'access_token': accessToken ?? '',
+        },
       );
     } on PlatformException catch (e) {
       state = state.copyWith(
