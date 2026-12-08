@@ -73,13 +73,13 @@ func UserIDFromContext(c *gin.Context) (bson.ObjectID, bool) {
 	raw, exists := c.Get(ContextUserIDKey)
 	if !exists {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
-		return bson.ZeroObjectID, false
+		return bson.NilObjectID, false
 	}
 
 	userID, ok := raw.(bson.ObjectID)
 	if !ok || userID.IsZero() {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid user identity"})
-		return bson.ZeroObjectID, false
+		return bson.NilObjectID, false
 	}
 
 	return userID, true

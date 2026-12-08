@@ -49,11 +49,6 @@ func NewAuthHandlerWithVerifier(cfg *config.Config, userRepo repositories.UserRe
 }
 
 func (h *AuthHandler) Signup(c *gin.Context) {
-	if h.userRepo == nil || h.cfg == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Authentication service unavailable"})
-		return
-	}
-
 	var req models.SignupRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -68,6 +63,11 @@ func (h *AuthHandler) Signup(c *gin.Context) {
 
 	if len([]byte(req.Password)) > 72 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Password must not exceed 72 bytes"})
+		return
+	}
+
+	if h.userRepo == nil || h.cfg == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Authentication service unavailable"})
 		return
 	}
 
@@ -106,14 +106,14 @@ func (h *AuthHandler) Signup(c *gin.Context) {
 }
 
 func (h *AuthHandler) Login(c *gin.Context) {
-	if h.userRepo == nil || h.cfg == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Authentication service unavailable"})
-		return
-	}
-
 	var req models.LoginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if h.userRepo == nil || h.cfg == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Authentication service unavailable"})
 		return
 	}
 
@@ -148,11 +148,6 @@ func (h *AuthHandler) Login(c *gin.Context) {
 }
 
 func (h *AuthHandler) GoogleAuth(c *gin.Context) {
-	if h.userRepo == nil || h.cfg == nil || h.googleVerifier == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Google authentication service unavailable"})
-		return
-	}
-
 	var req models.GoogleAuthRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -160,6 +155,11 @@ func (h *AuthHandler) GoogleAuth(c *gin.Context) {
 	}
 	if strings.TrimSpace(req.IDToken) == "" && strings.TrimSpace(req.AccessToken) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Either id_token or access_token is required"})
+		return
+	}
+
+	if h.userRepo == nil || h.cfg == nil || h.googleVerifier == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Google authentication service unavailable"})
 		return
 	}
 

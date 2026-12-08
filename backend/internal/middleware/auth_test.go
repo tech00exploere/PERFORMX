@@ -184,7 +184,7 @@ func TestUserIDFromContext_InvalidValuesAbortWith401(t *testing.T) {
 				case "wrong_type":
 					c.Set(ContextUserIDKey, "123")
 				case "zero_oid":
-					c.Set(ContextUserIDKey, bson.ZeroObjectID)
+					c.Set(ContextUserIDKey, bson.NilObjectID)
 				}
 				if _, ok := UserIDFromContext(c); !ok {
 					return

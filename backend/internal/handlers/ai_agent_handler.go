@@ -57,10 +57,6 @@ func (h *AIAgentHandler) QueryAgent(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.goalRepo == nil || h.focusRepo == nil || h.trackRepo == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
-		return
-	}
 
 	var req models.AIAgentQueryRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -71,6 +67,11 @@ func (h *AIAgentHandler) QueryAgent(c *gin.Context) {
 	query := strings.TrimSpace(req.Query)
 	if query == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Query cannot be blank"})
+		return
+	}
+
+	if h.goalRepo == nil || h.focusRepo == nil || h.trackRepo == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
 
