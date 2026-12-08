@@ -6,12 +6,13 @@ import (
 	"performax/backend/internal/config"
 	"performax/backend/internal/handlers"
 	"performax/backend/internal/middleware"
+	"performax/backend/internal/repositories/mongodb"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-func SetupRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
+func SetupRouter(cfg *config.Config, db *mongo.Database) *gin.Engine {
 	r := gin.Default()
 
 	allowedOrigins := make(map[string]struct{}, len(cfg.CORSAllowedOrigins))
@@ -19,8 +20,6 @@ func SetupRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		allowedOrigins[origin] = struct{}{}
 	}
 
-	// CORS Middleware: allow requests without Origin (native mobile/CLI),
-	// and strictly allowlist browser Origin headers when present.
 	r.Use(func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
 		if origin != "" {
@@ -47,19 +46,22 @@ func SetupRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
 			"status":  "healthy",
-			"app":     "PERFORMX REST API",
+			"app":     "PERFORMX REST API (MongoDB)",
 			"version": "1.0.0",
 		})
 	})
 
-	// Handlers
-	authHandler := handlers.NewAuthHandler(cfg, db)
-	goalsHandler := handlers.NewGoalsHandler(db)
-	focusHandler := handlers.NewFocusHandler(db)
-	attendanceHandler := handlers.NewAttendanceHandler(db)
-	analyticsHandler := handlers.NewAnalyticsHandler(db)
-	trackHandler := handlers.NewTrackHandler(db)
-	aiAgentHandler := handlers.NewAIAgentHandler(cfg, db)
+	var userRepo = mongodb.NewUserRepository(db)
+	var goalRepo = mongodb.NewGoalRepository(db)
+	var focusRepo = mongodb.NewFocusRepository(db)
+	var trackRepo = mongodb.NewTrackRepository(db)
+
+	authHandler := handlers.NewAuthHandler(cfg, userRepo)
+	goalsHandler := handlers.NewGoalsHandler(goalRepo)
+	focusHandler := handlers.NewFocusHandler(focusRepo)
+	analyticsHandler := handlers.NewAnalyticsHandler(goalRepo, focusRepo, trackRepo)
+	trackHandler := handlers.NewTrackHandler(trackRepo)
+	aiAgentHandler := handlers.NewAIAgentHandler(cfg, goalRepo, focusRepo, trackRepo)
 
 	// Public Routes
 	api := r.Group("/api/v1")
@@ -84,10 +86,6 @@ func SetupRouter(cfg *config.Config, db *gorm.DB) *gin.Engine {
 			// Focus Sessions
 			protected.GET("/focus", focusHandler.GetSessions)
 			protected.POST("/focus", focusHandler.LogSession)
-
-			// Attendance (legacy)
-			protected.GET("/attendance/categories", attendanceHandler.GetCategories)
-			protected.POST("/attendance/categories", attendanceHandler.CreateCategory)
 
 			// Track Module (Comprehensive Attendance & Habits)
 			track := protected.Group("/track")

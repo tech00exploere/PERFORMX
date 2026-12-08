@@ -16,7 +16,7 @@ class DurationFormatter {
 
     if (hrs == 0) return '${mins}m';
     if (mins == 0) return '${hrs}h';
-    if (mins == 30) return '${hrs}.5h';
+    if (mins == 30) return '$hrs.5h';
     return '${hrs}h ${mins}m';
   }
 

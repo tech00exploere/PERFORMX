@@ -7,17 +7,23 @@ import (
 
 	"performax/backend/internal/middleware"
 	"performax/backend/internal/models"
+	"performax/backend/internal/repositories"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 )
 
 type AnalyticsHandler struct {
-	db *gorm.DB
+	goalRepo  repositories.GoalRepository
+	focusRepo repositories.FocusRepository
+	trackRepo repositories.TrackRepository
 }
 
-func NewAnalyticsHandler(db *gorm.DB) *AnalyticsHandler {
-	return &AnalyticsHandler{db: db}
+func NewAnalyticsHandler(goalRepo repositories.GoalRepository, focusRepo repositories.FocusRepository, trackRepo repositories.TrackRepository) *AnalyticsHandler {
+	return &AnalyticsHandler{
+		goalRepo:  goalRepo,
+		focusRepo: focusRepo,
+		trackRepo: trackRepo,
+	}
 }
 
 func (h *AnalyticsHandler) GetAnalyticsSummary(c *gin.Context) {
@@ -25,7 +31,7 @@ func (h *AnalyticsHandler) GetAnalyticsSummary(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.goalRepo == nil || h.focusRepo == nil || h.trackRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
@@ -36,8 +42,8 @@ func (h *AnalyticsHandler) GetAnalyticsSummary(c *gin.Context) {
 		return
 	}
 
-	var goals []models.Goal
-	if err := h.db.Where("user_id = ?", userID).Find(&goals).Error; err != nil {
+	goals, err := h.goalRepo.FindGoalsByUserID(c.Request.Context(), userID)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load goals"})
 		return
 	}
@@ -55,12 +61,10 @@ func (h *AnalyticsHandler) GetAnalyticsSummary(c *gin.Context) {
 
 	nowLocal := time.Now().In(reqLoc)
 	todayStart := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, reqLoc)
-	weekStartDate := todayStart.AddDate(0, 0, -6)
 	todayStr := todayStart.Format("2006-01-02")
-	weekStartStr := weekStartDate.Format("2006-01-02")
 
-	var sessions []models.FocusSession
-	if err := h.db.Where("user_id = ?", userID).Find(&sessions).Error; err != nil {
+	sessions, err := h.focusRepo.FindSessionsByUserID(c.Request.Context(), userID)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load focus sessions"})
 		return
 	}
@@ -78,12 +82,9 @@ func (h *AnalyticsHandler) GetAnalyticsSummary(c *gin.Context) {
 		}
 	}
 
-	var weekOccurrences []models.DailyOccurrence
-	if err := h.db.Joins("JOIN trackers ON trackers.id = daily_occurrences.tracker_id").
-		Where("trackers.user_id = ? AND trackers.is_archived = false AND daily_occurrences.occurrence_date >= ? AND daily_occurrences.occurrence_date <= ?",
-			userID, weekStartStr, todayStr).
-		Find(&weekOccurrences).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load weekly occurrences"})
+	weekOccurrences, err := h.trackRepo.FindOccurrencesByDate(c.Request.Context(), userID, todayStr)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load occurrences"})
 		return
 	}
 
@@ -107,7 +108,7 @@ func (h *AnalyticsHandler) GetAnalyticsSummary(c *gin.Context) {
 		attendancePct = (float64(todayStats.completed) / float64(todayStats.total)) * 100.0
 	}
 
-	streak, streakErr := computeConsistencyStreakForUser(h.db, userID, nowLocal)
+	streak, streakErr := h.trackRepo.ComputeConsistencyStreak(c.Request.Context(), userID, nowLocal)
 	if streakErr != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to compute streak"})
 		return
@@ -129,7 +130,6 @@ func (h *AnalyticsHandler) GetAnalyticsSummary(c *gin.Context) {
 			if occSt.total > 0 {
 				occScore = (float64(occSt.completed) / float64(occSt.total)) * 70.0
 			}
-			// 120 minutes (2h) of focus contributes full 30 points
 			focusScore := math.Min(float64(focusMins)/120.0, 1.0) * 30.0
 			if occSt.total == 0 {
 				focusScore = math.Min(float64(focusMins)/120.0, 1.0) * 100.0

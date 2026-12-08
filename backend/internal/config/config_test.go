@@ -80,4 +80,20 @@ func TestLoadConfig_DefaultsAndCORS(t *testing.T) {
 		cfg.CORSAllowedOrigins[1] != "https://app.example.com" {
 		t.Fatalf("unexpected CORSAllowedOrigins: %#v", cfg.CORSAllowedOrigins)
 	}
+
+	t.Run("merges GOOGLE_ALLOWED_CLIENT_IDS and GOOGLE_WEB_CLIENT_ID without duplicates", func(t *testing.T) {
+		t.Setenv("GOOGLE_WEB_CLIENT_ID", "web-client.apps.googleusercontent.com")
+		t.Setenv("GOOGLE_ALLOWED_CLIENT_IDS", "android-client.apps.googleusercontent.com, web-client.apps.googleusercontent.com ")
+
+		googleCfg, err := LoadConfig()
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if googleCfg.GoogleWebClientID != "web-client.apps.googleusercontent.com" {
+			t.Fatalf("unexpected GoogleWebClientID: %q", googleCfg.GoogleWebClientID)
+		}
+		if len(googleCfg.GoogleAllowedClientIDs) != 2 {
+			t.Fatalf("expected 2 unique allowed client IDs, got %#v", googleCfg.GoogleAllowedClientIDs)
+		}
+	})
 }

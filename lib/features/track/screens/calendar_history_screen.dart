@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import '../../../core/services/local_storage_service.dart';
+import '../../../shared/repositories/performx_repository.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/duration_formatter.dart';
 import '../../../core/widgets/adaptive_box_holder.dart';
@@ -507,8 +507,9 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
                             );
                         final checkInTime = occ.entries.isNotEmpty &&
                                 occ.entries.first.checkInTime != null
-                            ? DateFormat('hh:mm a')
-                                .format(occ.entries.first.checkInTime!)
+                            ? DateFormat('hh:mm a').format(
+                                occ.entries.first.checkInTime!.toLocal(),
+                              )
                             : 'N/A';
                         final isLocked = occ.status != TrackAttendanceStatus.pending;
 
@@ -780,7 +781,6 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
       case TrackAttendanceStatus.excused:
         return AppColors.focusPurple;
       case TrackAttendanceStatus.pending:
-      default:
         return AppColors.attendanceOrange;
     }
   }
@@ -796,7 +796,6 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
       case TrackAttendanceStatus.excused:
         return Icons.info_rounded;
       case TrackAttendanceStatus.pending:
-      default:
         return Icons.schedule_rounded;
     }
   }

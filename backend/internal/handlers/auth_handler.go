@@ -3,49 +3,53 @@ package handlers
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"performax/backend/internal/config"
 	"performax/backend/internal/middleware"
 	"performax/backend/internal/models"
+	"performax/backend/internal/repositories"
 	"performax/backend/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"golang.org/x/crypto/bcrypt"
-	"gorm.io/gorm"
 )
 
 type AuthHandler struct {
 	cfg            *config.Config
-	db             *gorm.DB
+	userRepo       repositories.UserRepository
 	googleVerifier services.GoogleTokenVerifier
 }
 
-func NewAuthHandler(cfg *config.Config, db *gorm.DB) *AuthHandler {
+func NewAuthHandler(cfg *config.Config, userRepo repositories.UserRepository) *AuthHandler {
 	var verifier services.GoogleTokenVerifier
 	if cfg != nil {
-		verifier = services.NewGoogleTokenVerifier(cfg.GoogleWebClientID)
+		clientIDs := cfg.GoogleAllowedClientIDs
+		if len(clientIDs) == 0 && strings.TrimSpace(cfg.GoogleWebClientID) != "" {
+			clientIDs = []string{cfg.GoogleWebClientID}
+		}
+		verifier = services.NewGoogleTokenVerifierForClients(clientIDs)
 	}
 	return &AuthHandler{
 		cfg:            cfg,
-		db:             db,
+		userRepo:       userRepo,
 		googleVerifier: verifier,
 	}
 }
 
-func NewAuthHandlerWithVerifier(cfg *config.Config, db *gorm.DB, verifier services.GoogleTokenVerifier) *AuthHandler {
+func NewAuthHandlerWithVerifier(cfg *config.Config, userRepo repositories.UserRepository, verifier services.GoogleTokenVerifier) *AuthHandler {
 	return &AuthHandler{
 		cfg:            cfg,
-		db:             db,
+		userRepo:       userRepo,
 		googleVerifier: verifier,
 	}
 }
 
 func (h *AuthHandler) Signup(c *gin.Context) {
-	if h.db == nil || h.cfg == nil {
+	if h.userRepo == nil || h.cfg == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Authentication service unavailable"})
 		return
 	}
@@ -80,8 +84,8 @@ func (h *AuthHandler) Signup(c *gin.Context) {
 		Password: &pwdStr,
 	}
 
-	if err := h.db.Create(&user).Error; err != nil {
-		if errors.Is(err, gorm.ErrDuplicatedKey) {
+	if err := h.userRepo.CreateUser(c.Request.Context(), &user); err != nil {
+		if strings.Contains(err.Error(), "already exists") {
 			c.JSON(http.StatusConflict, gin.H{"error": "User with this email already exists"})
 			return
 		}
@@ -102,7 +106,7 @@ func (h *AuthHandler) Signup(c *gin.Context) {
 }
 
 func (h *AuthHandler) Login(c *gin.Context) {
-	if h.db == nil || h.cfg == nil {
+	if h.userRepo == nil || h.cfg == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Authentication service unavailable"})
 		return
 	}
@@ -115,13 +119,9 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 	email := strings.TrimSpace(strings.ToLower(req.Email))
 
-	var user models.User
-	if err := h.db.Where("email = ?", email).First(&user).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid email or password"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to authenticate user"})
+	user, err := h.userRepo.FindByEmail(c.Request.Context(), email)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid email or password"})
 		return
 	}
 
@@ -143,12 +143,12 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 	c.JSON(http.StatusOK, models.AuthResponse{
 		Token: token,
-		User:  user,
+		User:  *user,
 	})
 }
 
 func (h *AuthHandler) GoogleAuth(c *gin.Context) {
-	if h.db == nil || h.cfg == nil || h.googleVerifier == nil {
+	if h.userRepo == nil || h.cfg == nil || h.googleVerifier == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Google authentication service unavailable"})
 		return
 	}
@@ -158,6 +158,10 @@ func (h *AuthHandler) GoogleAuth(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	if strings.TrimSpace(req.IDToken) == "" && strings.TrimSpace(req.AccessToken) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Either id_token or access_token is required"})
+		return
+	}
 
 	identity, err := h.googleVerifier.VerifyToken(c.Request.Context(), req.IDToken, req.AccessToken)
 	if err != nil {
@@ -165,80 +169,84 @@ func (h *AuthHandler) GoogleAuth(c *gin.Context) {
 		return
 	}
 
-	var user models.User
-	err = h.db.Transaction(func(tx *gorm.DB) error {
-		// 1. Search by GoogleID
-		err := tx.Where("google_id = ?", identity.Sub).First(&user).Error
-		if err == nil {
-			if user.AvatarURL == "" && identity.Picture != "" {
-				tx.Model(&user).Update("avatar_url", identity.Picture)
-			}
-			return nil
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-
-		// 2. Search by verified Email
-		err = tx.Where("email = ?", identity.Email).First(&user).Error
-		if err == nil {
-			// Link google_id
-			sub := identity.Sub
-			user.GoogleID = &sub
-			if user.AvatarURL == "" && identity.Picture != "" {
-				user.AvatarURL = identity.Picture
-			}
-			return tx.Save(&user).Error
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-
-		// 3. Create new Google-only User
-		sub := identity.Sub
-		name := identity.Name
-		if name == "" {
-			name = strings.Split(identity.Email, "@")[0]
-		}
-
-		user = models.User{
-			Name:      name,
-			Email:     identity.Email,
-			GoogleID:  &sub,
-			Password:  nil,
-			AvatarURL: identity.Picture,
-		}
-
-		return tx.Create(&user).Error
-	})
-
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to resolve Google user account"})
+	normalizedEmail := strings.TrimSpace(strings.ToLower(identity.Email))
+	googleSub := strings.TrimSpace(identity.Sub)
+	if normalizedEmail == "" || googleSub == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Verified Google identity is missing required claims"})
 		return
 	}
 
-	token, err := h.generateToken(user.ID)
-	if err != nil {
+	// 1. Search by GoogleID
+	user, err := h.userRepo.FindByGoogleID(c.Request.Context(), googleSub)
+	if err == nil {
+		token, tokenErr := h.generateToken(user.ID)
+		if tokenErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate token"})
+			return
+		}
+		c.JSON(http.StatusOK, models.AuthResponse{Token: token, User: *user})
+		return
+	}
+
+	// 2. Search by verified Email
+	userByEmail, errEmail := h.userRepo.FindByEmail(c.Request.Context(), normalizedEmail)
+	if errEmail == nil {
+		if linkErr := h.userRepo.LinkGoogleID(c.Request.Context(), userByEmail.ID, googleSub, identity.Picture); linkErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to link Google identity"})
+			return
+		}
+		userByEmail.GoogleID = &googleSub
+		token, tokenErr := h.generateToken(userByEmail.ID)
+		if tokenErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate token"})
+			return
+		}
+		c.JSON(http.StatusOK, models.AuthResponse{Token: token, User: *userByEmail})
+		return
+	}
+
+	// 3. Create new Google-only User
+	sub := googleSub
+	name := strings.TrimSpace(identity.Name)
+	if name == "" {
+		name = strings.Split(normalizedEmail, "@")[0]
+	}
+
+	newUser := models.User{
+		Name:      name,
+		Email:     normalizedEmail,
+		GoogleID:  &sub,
+		Password:  nil,
+		AvatarURL: strings.TrimSpace(identity.Picture),
+	}
+
+	if createErr := h.userRepo.CreateUser(c.Request.Context(), &newUser); createErr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create Google user account"})
+		return
+	}
+
+	token, tokenErr := h.generateToken(newUser.ID)
+	if tokenErr != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate token"})
 		return
 	}
 
 	c.JSON(http.StatusOK, models.AuthResponse{
 		Token: token,
-		User:  user,
+		User:  newUser,
 	})
 }
 
-func (h *AuthHandler) generateToken(userID uint) (string, error) {
-	if userID == 0 || h.cfg == nil || strings.TrimSpace(h.cfg.JWTSecret) == "" {
+func (h *AuthHandler) generateToken(userID bson.ObjectID) (string, error) {
+	if userID.IsZero() || h.cfg == nil || strings.TrimSpace(h.cfg.JWTSecret) == "" {
 		return "", errors.New("invalid token generation parameters")
 	}
 
 	now := time.Now().UTC()
 	claims := middleware.AuthClaims{
-		UserID: userID,
+		UserID: userID.Hex(),
 		RegisteredClaims: jwt.RegisteredClaims{
-			Subject:   strconv.FormatUint(uint64(userID), 10),
+			Subject:   userID.Hex(),
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(72 * time.Hour)),
 		},

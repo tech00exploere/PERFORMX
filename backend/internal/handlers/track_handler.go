@@ -11,9 +11,10 @@ import (
 
 	"performax/backend/internal/middleware"
 	"performax/backend/internal/models"
+	"performax/backend/internal/repositories"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 var (
@@ -23,11 +24,11 @@ var (
 )
 
 type TrackHandler struct {
-	db *gorm.DB
+	trackRepo repositories.TrackRepository
 }
 
-func NewTrackHandler(db *gorm.DB) *TrackHandler {
-	return &TrackHandler{db: db}
+func NewTrackHandler(trackRepo repositories.TrackRepository) *TrackHandler {
+	return &TrackHandler{trackRepo: trackRepo}
 }
 
 func resolveRequestLocation(c *gin.Context) (*time.Location, error) {
@@ -63,33 +64,19 @@ func resolveScheduleLocation(scheduleTZ string, fallback *time.Location) *time.L
 	return time.UTC
 }
 
-func (h *TrackHandler) findOwnedOccurrence(tx *gorm.DB, occurrenceID, userID uint) (*models.DailyOccurrence, error) {
-	var occurrence models.DailyOccurrence
-	err := tx.Joins("JOIN trackers ON trackers.id = daily_occurrences.tracker_id").
-		Where("daily_occurrences.id = ? AND trackers.user_id = ? AND trackers.is_archived = false", occurrenceID, userID).
-		First(&occurrence).Error
-	if err != nil {
-		return nil, err
-	}
-	return &occurrence, nil
-}
-
 // GetTrackers lists all active trackers for the authenticated user.
 func (h *TrackHandler) GetTrackers(c *gin.Context) {
 	userID, ok := middleware.UserIDFromContext(c)
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.trackRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
 
-	trackers := make([]models.Tracker, 0)
-	if err := h.db.Where("user_id = ? AND is_archived = false", userID).
-		Preload("Schedules").
-		Preload("Reminders").
-		Find(&trackers).Error; err != nil {
+	trackers, err := h.trackRepo.FindTrackersByUserID(c.Request.Context(), userID)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch trackers"})
 		return
 	}
@@ -97,13 +84,13 @@ func (h *TrackHandler) GetTrackers(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"trackers": trackers})
 }
 
-// CreateTracker creates a new tracker with schedule and reminder inside a DB transaction.
+// CreateTracker creates a new tracker with schedule and reminder inside repository.
 func (h *TrackHandler) CreateTracker(c *gin.Context) {
 	userID, ok := middleware.UserIDFromContext(c)
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.trackRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
@@ -167,6 +154,21 @@ func (h *TrackHandler) CreateTracker(c *gin.Context) {
 		return
 	}
 
+	schedule := models.RecurringSchedule{
+		Weekdays:  strings.Join(weekdays, ","),
+		StartTime: strings.TrimSpace(req.StartTime),
+		EndTime:   strings.TrimSpace(req.EndTime),
+		Timezone:  timezone,
+	}
+
+	reminders := make([]models.ReminderSetting, 0)
+	if reminderTime := strings.TrimSpace(req.ReminderTime); reminderTime != "" {
+		reminders = append(reminders, models.ReminderSetting{
+			ReminderTime: reminderTime,
+			IsEnabled:    true,
+		})
+	}
+
 	tracker := models.Tracker{
 		UserID:         userID,
 		Name:           name,
@@ -175,40 +177,11 @@ func (h *TrackHandler) CreateTracker(c *gin.Context) {
 		HabitUnit:      habitUnit,
 		TargetQuantity: targetQty,
 		IconName:       iconName,
+		Schedules:      []models.RecurringSchedule{schedule},
+		Reminders:      reminders,
 	}
 
-	err = h.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&tracker).Error; err != nil {
-			return err
-		}
-
-		schedule := models.RecurringSchedule{
-			TrackerID: tracker.ID,
-			Weekdays:  strings.Join(weekdays, ","),
-			StartTime: strings.TrimSpace(req.StartTime),
-			EndTime:   strings.TrimSpace(req.EndTime),
-			Timezone:  timezone,
-		}
-		if err := tx.Create(&schedule).Error; err != nil {
-			return err
-		}
-		tracker.Schedules = []models.RecurringSchedule{schedule}
-
-		if reminderTime := strings.TrimSpace(req.ReminderTime); reminderTime != "" {
-			reminder := models.ReminderSetting{
-				TrackerID:    tracker.ID,
-				ReminderTime: reminderTime,
-				IsEnabled:    true,
-			}
-			if err := tx.Create(&reminder).Error; err != nil {
-				return err
-			}
-			tracker.Reminders = []models.ReminderSetting{reminder}
-		}
-
-		return nil
-	})
-	if err != nil {
+	if err := h.trackRepo.CreateTracker(c.Request.Context(), &tracker); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create tracker"})
 		return
 	}
@@ -222,32 +195,29 @@ func (h *TrackHandler) ArchiveTracker(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.trackRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
 
-	trackerID, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil || trackerID == 0 {
+	trackerID, err := bson.ObjectIDFromHex(c.Param("id"))
+	if err != nil || trackerID.IsZero() {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid tracker ID"})
 		return
 	}
 
-	res := h.db.Model(&models.Tracker{}).
-		Where("id = ? AND user_id = ? AND is_archived = false", uint(trackerID), userID).
-		Update("is_archived", true)
-	if res.Error != nil {
+	if err := h.trackRepo.ArchiveTracker(c.Request.Context(), trackerID, userID); err != nil {
+		if strings.Contains(err.Error(), "not found") {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Tracker not found"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to archive tracker"})
-		return
-	}
-	if res.RowsAffected == 0 {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Tracker not found"})
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "Tracker archived",
-		"id":      uint(trackerID),
+		"id":      trackerID.Hex(),
 	})
 }
 
@@ -257,7 +227,7 @@ func (h *TrackHandler) GetTodayActivities(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.trackRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
@@ -272,10 +242,8 @@ func (h *TrackHandler) GetTodayActivities(c *gin.Context) {
 	todayStr := nowInReqLoc.Format("2006-01-02")
 	weekdayShort := strings.ToLower(nowInReqLoc.Weekday().String()[:3])
 
-	var trackers []models.Tracker
-	if err := h.db.Where("user_id = ? AND is_archived = false", userID).
-		Preload("Schedules").
-		Find(&trackers).Error; err != nil {
+	trackers, err := h.trackRepo.FindTrackersByUserID(c.Request.Context(), userID)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch scheduled trackers"})
 		return
 	}
@@ -292,31 +260,12 @@ func (h *TrackHandler) GetTodayActivities(c *gin.Context) {
 				continue
 			}
 
-			var occurrence models.DailyOccurrence
-			err := h.db.Where("tracker_id = ? AND schedule_id = ? AND occurrence_date = ?",
-				tracker.ID, schedule.ID, schedDateStr).
-				Preload("Entries").
-				First(&occurrence).Error
-
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				occurrence = models.DailyOccurrence{
-					TrackerID:      tracker.ID,
-					ScheduleID:     schedule.ID,
-					OccurrenceDate: schedDateStr,
-					Status:         models.StatusPending,
-				}
-				if createErr := h.db.Where("tracker_id = ? AND schedule_id = ? AND occurrence_date = ?",
-					tracker.ID, schedule.ID, schedDateStr).
-					FirstOrCreate(&occurrence).Error; createErr != nil {
-					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create daily occurrence"})
-					return
-				}
-			} else if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load daily occurrence"})
+			occ, err := h.trackRepo.GetOrCreateOccurrence(c.Request.Context(), userID, tracker.ID, schedule.ID, schedDateStr)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to resolve daily occurrence"})
 				return
 			}
-
-			occurrences = append(occurrences, occurrence)
+			occurrences = append(occurrences, *occ)
 		}
 	}
 
@@ -336,13 +285,13 @@ func scheduleMatchesWeekday(weekdaysCSV, target string) bool {
 	return false
 }
 
-// LogActivityEntry records progress or updates status in a DB transaction for an owned occurrence.
+// LogActivityEntry records progress or updates status for an owned occurrence.
 func (h *TrackHandler) LogActivityEntry(c *gin.Context) {
 	userID, ok := middleware.UserIDFromContext(c)
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.trackRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
@@ -350,6 +299,12 @@ func (h *TrackHandler) LogActivityEntry(c *gin.Context) {
 	var req models.LogOccurrenceRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	occID, err := bson.ObjectIDFromHex(req.OccurrenceID)
+	if err != nil || occID.IsZero() {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid occurrence_id"})
 		return
 	}
 
@@ -368,35 +323,7 @@ func (h *TrackHandler) LogActivityEntry(c *gin.Context) {
 		}
 	}
 
-	err := h.db.Transaction(func(tx *gorm.DB) error {
-		occurrence, err := h.findOwnedOccurrence(tx, req.OccurrenceID, userID)
-		if err != nil {
-			return err
-		}
-
-		if err := tx.Model(&models.DailyOccurrence{}).
-			Where("id = ?", occurrence.ID).
-			Update("status", status).Error; err != nil {
-			return err
-		}
-
-		entry := models.ActivityEntry{
-			OccurrenceID:  occurrence.ID,
-			UserID:        userID,
-			MeasuredValue: req.MeasuredValue,
-			Notes:         req.Notes,
-		}
-		if err := tx.Create(&entry).Error; err != nil {
-			return err
-		}
-
-		return nil
-	})
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Occurrence not found"})
-			return
-		}
+	if err := h.trackRepo.LogActivity(c.Request.Context(), userID, occID, status, req.MeasuredValue, req.Notes); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to log activity entry"})
 		return
 	}
@@ -414,7 +341,7 @@ func (h *TrackHandler) CheckInCheckOut(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.trackRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
@@ -425,94 +352,34 @@ func (h *TrackHandler) CheckInCheckOut(c *gin.Context) {
 		return
 	}
 
+	occID, err := bson.ObjectIDFromHex(req.OccurrenceID)
+	if err != nil || occID.IsZero() {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid occurrence_id"})
+		return
+	}
+
 	action := strings.ToLower(strings.TrimSpace(req.Action))
 	if action != "check_in" && action != "check_out" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": errInvalidAction.Error()})
 		return
 	}
 
-	now := time.Now().UTC()
-
-	err := h.db.Transaction(func(tx *gorm.DB) error {
-		occurrence, err := h.findOwnedOccurrence(tx, req.OccurrenceID, userID)
-		if err != nil {
-			return err
-		}
-
-		switch action {
-		case "check_in":
-			var openEntry models.ActivityEntry
-			err := tx.Where("occurrence_id = ? AND user_id = ? AND check_in_time IS NOT NULL AND check_out_time IS NULL",
-				occurrence.ID, userID).
-				First(&openEntry).Error
-			if err == nil {
-				return errAlreadyCheckedIn
-			}
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-
-			entry := models.ActivityEntry{
-				OccurrenceID: occurrence.ID,
-				UserID:       userID,
-				CheckInTime:  &now,
-				Notes:        req.Notes,
-			}
-			if err := tx.Create(&entry).Error; err != nil {
-				return err
-			}
-
-			if occurrence.Status == models.StatusPending {
-				if err := tx.Model(&models.DailyOccurrence{}).
-					Where("id = ?", occurrence.ID).
-					Update("status", models.StatusPresent).Error; err != nil {
-					return err
-				}
-			}
-
-		case "check_out":
-			var openEntry models.ActivityEntry
-			err := tx.Where("occurrence_id = ? AND user_id = ? AND check_in_time IS NOT NULL AND check_out_time IS NULL",
-				occurrence.ID, userID).
-				Order("created_at desc").
-				First(&openEntry).Error
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return errNoOpenCheckIn
-			}
-			if err != nil {
-				return err
-			}
-
-			openEntry.CheckOutTime = &now
-			if req.Notes != "" {
-				openEntry.Notes = req.Notes
-			}
-			if err := tx.Save(&openEntry).Error; err != nil {
-				return err
-			}
-		}
-
-		return nil
-	})
+	entry, err := h.trackRepo.CheckInCheckOut(c.Request.Context(), userID, occID, action, req.Notes)
 	if err != nil {
-		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": "Occurrence not found"})
-		case errors.Is(err, errNoOpenCheckIn), errors.Is(err, errAlreadyCheckedIn):
+		if strings.Contains(err.Error(), "no open check-in") || strings.Contains(err.Error(), "already has an open check-in") {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-		case errors.Is(err, errInvalidAction):
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process check-in/out"})
+			return
 		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process check-in/out"})
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":       "Check-in/out processed",
 		"action":        action,
-		"timestamp":     now.Format(time.RFC3339),
+		"timestamp":     time.Now().UTC().Format(time.RFC3339),
 		"occurrence_id": req.OccurrenceID,
+		"entry_id":      entry.ID.Hex(),
 	})
 }
 
@@ -522,7 +389,7 @@ func (h *TrackHandler) GetTrackSummary(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.trackRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
@@ -536,22 +403,18 @@ func (h *TrackHandler) GetTrackSummary(c *gin.Context) {
 	nowLocal := time.Now().In(reqLoc)
 	todayStr := nowLocal.Format("2006-01-02")
 
-	var trackers []models.Tracker
-	if err := h.db.Where("user_id = ? AND is_archived = false", userID).
-		Find(&trackers).Error; err != nil {
+	trackers, err := h.trackRepo.FindTrackersByUserID(c.Request.Context(), userID)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load trackers"})
 		return
 	}
-	trackerByID := make(map[uint]models.Tracker, len(trackers))
+	trackerByID := make(map[bson.ObjectID]models.Tracker, len(trackers))
 	for _, t := range trackers {
 		trackerByID[t.ID] = t
 	}
 
-	var occurrences []models.DailyOccurrence
-	if err := h.db.Joins("JOIN trackers ON trackers.id = daily_occurrences.tracker_id").
-		Where("trackers.user_id = ? AND trackers.is_archived = false AND daily_occurrences.occurrence_date = ?", userID, todayStr).
-		Preload("Entries").
-		Find(&occurrences).Error; err != nil {
+	occurrences, err := h.trackRepo.FindOccurrencesByDate(c.Request.Context(), userID, todayStr)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to compute track summary"})
 		return
 	}
@@ -625,7 +488,7 @@ func (h *TrackHandler) GetTrackSummary(c *gin.Context) {
 		habitProgress = (habitRatioSum / float64(habitCount)) * 100.0
 	}
 
-	streak, streakErr := computeConsistencyStreakForUser(h.db, userID, nowLocal)
+	streak, streakErr := h.trackRepo.ComputeConsistencyStreak(c.Request.Context(), userID, nowLocal)
 	if streakErr != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to compute consistency streak"})
 		return
@@ -644,58 +507,13 @@ func (h *TrackHandler) GetTrackSummary(c *gin.Context) {
 	c.JSON(http.StatusOK, summary)
 }
 
-func computeConsistencyStreakForUser(db *gorm.DB, userID uint, nowLocal time.Time) (int, error) {
-	todayStr := nowLocal.Format("2006-01-02")
-	windowStart := nowLocal.AddDate(0, 0, -90).Format("2006-01-02")
-
-	var rows []models.DailyOccurrence
-	if err := db.Joins("JOIN trackers ON trackers.id = daily_occurrences.tracker_id").
-		Where("trackers.user_id = ? AND trackers.is_archived = false AND daily_occurrences.occurrence_date >= ? AND daily_occurrences.occurrence_date <= ?",
-			userID, windowStart, todayStr).
-		Find(&rows).Error; err != nil {
-		return 0, err
-	}
-
-	type dayStatus struct {
-		hasDone   bool
-		hasAbsent bool
-	}
-	byDate := make(map[string]dayStatus)
-	for _, r := range rows {
-		st := byDate[r.OccurrenceDate]
-		if r.Status == models.StatusPresent || r.Status == models.StatusLate {
-			st.hasDone = true
-		} else if r.Status == models.StatusAbsent {
-			st.hasAbsent = true
-		}
-		byDate[r.OccurrenceDate] = st
-	}
-
-	streak := 0
-	for offset := 0; offset < 90; offset++ {
-		dayStr := nowLocal.AddDate(0, 0, -offset).Format("2006-01-02")
-		st, exists := byDate[dayStr]
-		if !exists {
-			continue
-		}
-		if offset == 0 && !st.hasDone && !st.hasAbsent {
-			continue
-		}
-		if st.hasAbsent || !st.hasDone {
-			break
-		}
-		streak++
-	}
-	return streak, nil
-}
-
 // GetTrackerHistory returns occurrences for a month (and optional tracker_id) for the authenticated user.
 func (h *TrackHandler) GetTrackerHistory(c *gin.Context) {
 	userID, ok := middleware.UserIDFromContext(c)
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.trackRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
@@ -720,32 +538,18 @@ func (h *TrackHandler) GetTrackerHistory(c *gin.Context) {
 		}
 	}
 
-	query := h.db.Joins("JOIN trackers ON trackers.id = daily_occurrences.tracker_id").
-		Where("trackers.user_id = ? AND trackers.is_archived = false AND daily_occurrences.occurrence_date LIKE ?", userID, monthStr+"-%")
-
+	var trackerID *bson.ObjectID
 	if rawTrackerID := strings.TrimSpace(c.Query("tracker_id")); rawTrackerID != "" {
-		tid, err := strconv.ParseUint(rawTrackerID, 10, 64)
-		if err != nil || tid == 0 {
+		tid, err := bson.ObjectIDFromHex(rawTrackerID)
+		if err != nil || tid.IsZero() {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid tracker_id"})
 			return
 		}
-		var ownedTracker models.Tracker
-		if err := h.db.Where("id = ? AND user_id = ? AND is_archived = false", uint(tid), userID).
-			First(&ownedTracker).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				c.JSON(http.StatusNotFound, gin.H{"error": "Tracker not found"})
-				return
-			}
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify tracker"})
-			return
-		}
-		query = query.Where("daily_occurrences.tracker_id = ?", uint(tid))
+		trackerID = &tid
 	}
 
-	occurrences := make([]models.DailyOccurrence, 0)
-	if err := query.Preload("Entries").
-		Order("daily_occurrences.occurrence_date desc, daily_occurrences.id desc").
-		Find(&occurrences).Error; err != nil {
+	occurrences, err := h.trackRepo.FindOccurrencesByMonth(c.Request.Context(), userID, monthStr, trackerID)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load tracker history"})
 		return
 	}
@@ -766,9 +570,9 @@ func (h *TrackHandler) GetTrackerHistory(c *gin.Context) {
 		}
 	}
 
-	var trackers []models.Tracker
-	if err := h.db.Where("user_id = ? AND is_archived = false", userID).Find(&trackers).Error; err == nil {
-		trackerByID := make(map[uint]models.Tracker, len(trackers))
+	trackers, err := h.trackRepo.FindTrackersByUserID(c.Request.Context(), userID)
+	if err == nil {
+		trackerByID := make(map[bson.ObjectID]models.Tracker, len(trackers))
 		for _, t := range trackers {
 			trackerByID[t.ID] = t
 		}

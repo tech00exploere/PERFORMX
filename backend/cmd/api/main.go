@@ -2,7 +2,6 @@ package main
 
 import (
 	"log"
-	"time"
 	_ "time/tzdata"
 
 	"performax/backend/internal/config"
@@ -16,12 +15,12 @@ func main() {
 		log.Fatalf("Invalid configuration: %v", err)
 	}
 
-	db, err := database.ConnectDBWithRetry(cfg, 5, 2*time.Second)
+	mongoDB, err := database.ConnectMongoDB(cfg)
 	if err != nil {
-		log.Fatalf("Database initialization failed: %v", err)
+		log.Fatalf("MongoDB initialization failed: %v", err)
 	}
 
-	r := router.SetupRouter(cfg, db)
+	r := router.SetupRouter(cfg, mongoDB)
 
 	log.Printf("PERFORMX Go REST API running on port :%s", cfg.Port)
 	if err := r.Run(":" + cfg.Port); err != nil {

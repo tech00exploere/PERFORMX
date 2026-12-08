@@ -2,16 +2,18 @@ package models
 
 import (
 	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type FocusSession struct {
-	ID              uint      `gorm:"primaryKey" json:"id"`
-	UserID          uint      `gorm:"not null;index" json:"user_id"`
-	TagOrGoal       string    `gorm:"type:varchar(100);not null" json:"tag_or_goal"`
-	DurationMinutes int       `gorm:"not null" json:"duration_minutes"`
-	Type            string    `gorm:"type:varchar(50);default:'Pomodoro'" json:"type"` // Pomodoro, Deep Work, Custom
-	CompletedAt     time.Time `json:"completed_at"`
-	CreatedAt       time.Time `json:"created_at"`
+	ID              bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	UserID          bson.ObjectID `bson:"user_id" json:"user_id"`
+	TagOrGoal       string        `bson:"tag_or_goal" json:"tag_or_goal"`
+	DurationMinutes int           `bson:"duration_minutes" json:"duration_minutes"`
+	Type            string        `bson:"type" json:"type"` // Pomodoro, Deep Work, Custom
+	CompletedAt     time.Time     `bson:"completed_at" json:"completed_at"`
+	CreatedAt       time.Time     `bson:"created_at" json:"created_at"`
 }
 
 type CreateFocusSessionRequest struct {

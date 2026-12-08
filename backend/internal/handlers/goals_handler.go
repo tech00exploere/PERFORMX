@@ -4,22 +4,22 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"performax/backend/internal/middleware"
 	"performax/backend/internal/models"
+	"performax/backend/internal/repositories"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type GoalsHandler struct {
-	db *gorm.DB
+	goalRepo repositories.GoalRepository
 }
 
-func NewGoalsHandler(db *gorm.DB) *GoalsHandler {
-	return &GoalsHandler{db: db}
+func NewGoalsHandler(goalRepo repositories.GoalRepository) *GoalsHandler {
+	return &GoalsHandler{goalRepo: goalRepo}
 }
 
 func (h *GoalsHandler) GetGoals(c *gin.Context) {
@@ -27,13 +27,13 @@ func (h *GoalsHandler) GetGoals(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.goalRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
 
-	goals := make([]models.Goal, 0)
-	if err := h.db.Where("user_id = ?", userID).Find(&goals).Error; err != nil {
+	goals, err := h.goalRepo.FindGoalsByUserID(c.Request.Context(), userID)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch goals"})
 		return
 	}
@@ -46,7 +46,7 @@ func (h *GoalsHandler) CreateGoal(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.goalRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
@@ -95,7 +95,7 @@ func (h *GoalsHandler) CreateGoal(c *gin.Context) {
 		Timeframe:      timeframe,
 	}
 
-	if err := h.db.Create(&goal).Error; err != nil {
+	if err := h.goalRepo.CreateGoal(c.Request.Context(), &goal); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create goal"})
 		return
 	}
@@ -108,13 +108,13 @@ func (h *GoalsHandler) IncrementProgress(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.goalRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
 
-	goalID, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil || goalID == 0 {
+	goalID, err := bson.ObjectIDFromHex(c.Param("id"))
+	if err != nil || goalID.IsZero() {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid goal ID"})
 		return
 	}
@@ -133,23 +133,12 @@ func (h *GoalsHandler) IncrementProgress(c *gin.Context) {
 		incrementBy = req.IncrementBy
 	}
 
-	var goal models.Goal
-	if err := h.db.Where("id = ? AND user_id = ?", uint(goalID), userID).First(&goal).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+	goal, err := h.goalRepo.IncrementGoalProgress(c.Request.Context(), goalID, userID, incrementBy)
+	if err != nil {
+		if strings.Contains(err.Error(), "not found") {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Goal not found"})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load goal"})
-		return
-	}
-
-	goal.CompletedUnits += incrementBy
-	if goal.CompletedUnits >= goal.TotalUnits {
-		goal.CompletedUnits = goal.TotalUnits
-		goal.IsCompleted = true
-	}
-
-	if err := h.db.Save(&goal).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update goal"})
 		return
 	}
@@ -162,26 +151,25 @@ func (h *GoalsHandler) DeleteGoal(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.goalRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
 
-	goalID, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil || goalID == 0 {
+	goalID, err := bson.ObjectIDFromHex(c.Param("id"))
+	if err != nil || goalID.IsZero() {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid goal ID"})
 		return
 	}
 
-	res := h.db.Where("id = ? AND user_id = ?", uint(goalID), userID).Delete(&models.Goal{})
-	if res.Error != nil {
+	if err := h.goalRepo.DeleteGoal(c.Request.Context(), goalID, userID); err != nil {
+		if strings.Contains(err.Error(), "not found") {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Goal not found"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete goal"})
 		return
 	}
-	if res.RowsAffected == 0 {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Goal not found"})
-		return
-	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Goal deleted", "id": uint(goalID)})
+	c.JSON(http.StatusOK, gin.H{"message": "Goal deleted", "id": goalID.Hex()})
 }

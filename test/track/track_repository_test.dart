@@ -118,6 +118,21 @@ void main() {
 
   test('TrackRepository enforces check-in/out rules locally', () async {
     final repo = TrackRepository(ApiClient(), TrackLocalStorageService());
+    final weekday = todayWeekday();
+    await repo.createTracker(
+      Tracker(
+        id: 'local_checkin_1',
+        name: 'Morning Class',
+        category: 'Study',
+        type: TrackerType.attendance,
+        habitUnit: HabitUnit.minutes,
+        targetQuantity: 1,
+      ),
+      weekday,
+      '09:00',
+      endTimeStr: '10:00',
+    );
+
     final todayOccs = await repo.fetchTodayActivities();
     final pendingOcc = todayOccs.firstWhere(
       (o) => o.status == TrackAttendanceStatus.pending,

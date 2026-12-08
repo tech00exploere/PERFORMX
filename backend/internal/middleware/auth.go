@@ -8,12 +8,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 const ContextUserIDKey = "user_id"
 
 type AuthClaims struct {
-	UserID uint `json:"user_id"`
+	UserID string `json:"user_id"`
 	jwt.RegisteredClaims
 }
 
@@ -51,28 +52,34 @@ func AuthMiddleware(cfg *config.Config) gin.HandlerFunc {
 			return
 		}
 
-		if claims.UserID == 0 {
+		if strings.TrimSpace(claims.UserID) == "" {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "User ID missing in token claims"})
 			return
 		}
 
-		c.Set(ContextUserIDKey, claims.UserID)
+		oid, err := bson.ObjectIDFromHex(claims.UserID)
+		if err != nil || oid.IsZero() {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid user identity in token"})
+			return
+		}
+
+		c.Set(ContextUserIDKey, oid)
 		c.Next()
 	}
 }
 
-// UserIDFromContext safely extracts the authenticated user ID or aborts with 401.
-func UserIDFromContext(c *gin.Context) (uint, bool) {
+// UserIDFromContext safely extracts the authenticated user ObjectID or aborts with 401.
+func UserIDFromContext(c *gin.Context) (bson.ObjectID, bool) {
 	raw, exists := c.Get(ContextUserIDKey)
 	if !exists {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
-		return 0, false
+		return bson.ZeroObjectID, false
 	}
 
-	userID, ok := raw.(uint)
-	if !ok || userID == 0 {
+	userID, ok := raw.(bson.ObjectID)
+	if !ok || userID.IsZero() {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid user identity"})
-		return 0, false
+		return bson.ZeroObjectID, false
 	}
 
 	return userID, true

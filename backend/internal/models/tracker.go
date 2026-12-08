@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // TrackerType defines whether the tracker is attendance-based or habit-based
@@ -95,102 +97,100 @@ func NormalizeWeekdays(raw []string) ([]string, error) {
 
 // Tracker definition
 type Tracker struct {
-	ID             uint        `gorm:"primaryKey" json:"id"`
-	UserID         uint        `gorm:"not null;index" json:"user_id"`
-	Name           string      `gorm:"type:varchar(100);not null" json:"name"`
-	Category       string      `gorm:"type:varchar(50);not null;default:'General'" json:"category"`
-	Type           TrackerType `gorm:"type:varchar(20);not null;default:'attendance'" json:"type"`
-	HabitUnit      HabitUnit   `gorm:"type:varchar(20);default:'count'" json:"habit_unit"`
-	TargetQuantity float64     `gorm:"default:1" json:"target_quantity"`
-	IconName       string      `gorm:"type:varchar(50);default:'check'" json:"icon_name"`
-	IsArchived     bool        `gorm:"default:false" json:"is_archived"`
-	CreatedAt      time.Time   `json:"created_at"`
-	UpdatedAt      time.Time   `json:"updated_at"`
-
-	Schedules   []RecurringSchedule `gorm:"foreignKey:TrackerID" json:"schedules,omitempty"`
-	Occurrences []DailyOccurrence   `gorm:"foreignKey:TrackerID" json:"occurrences,omitempty"`
-	Reminders   []ReminderSetting   `gorm:"foreignKey:TrackerID" json:"reminders,omitempty"`
+	ID             bson.ObjectID       `bson:"_id,omitempty" json:"id"`
+	UserID         bson.ObjectID       `bson:"user_id" json:"user_id"`
+	Name           string              `bson:"name" json:"name"`
+	Category       string              `bson:"category" json:"category"`
+	Type           TrackerType         `bson:"type" json:"type"`
+	HabitUnit      HabitUnit           `bson:"habit_unit" json:"habit_unit"`
+	TargetQuantity float64             `bson:"target_quantity" json:"target_quantity"`
+	IconName       string              `bson:"icon_name" json:"icon_name"`
+	IsArchived     bool                `bson:"is_archived" json:"is_archived"`
+	Schedules      []RecurringSchedule `bson:"schedules,omitempty" json:"schedules,omitempty"`
+	Reminders      []ReminderSetting   `bson:"reminders,omitempty" json:"reminders,omitempty"`
+	CreatedAt      time.Time           `bson:"created_at" json:"created_at"`
+	UpdatedAt      time.Time           `bson:"updated_at" json:"updated_at"`
 }
 
 // RecurringSchedule configures weekdays and times for an activity
 type RecurringSchedule struct {
-	ID        uint      `gorm:"primaryKey" json:"id"`
-	TrackerID uint      `gorm:"not null;index" json:"tracker_id"`
-	Weekdays  string    `gorm:"type:varchar(100);not null" json:"weekdays"` // e.g. "mon,tue,wed,thu,fri"
-	StartTime string    `gorm:"type:varchar(10)" json:"start_time"`        // "09:00"
-	EndTime   string    `gorm:"type:varchar(10)" json:"end_time"`          // "10:00"
-	Timezone  string    `gorm:"type:varchar(50);default:'UTC'" json:"timezone"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	TrackerID bson.ObjectID `bson:"tracker_id" json:"tracker_id"`
+	Weekdays  string        `bson:"weekdays" json:"weekdays"` // e.g. "mon,tue,wed,thu,fri"
+	StartTime string        `bson:"start_time" json:"start_time"`
+	EndTime   string        `bson:"end_time" json:"end_time"`
+	Timezone  string        `bson:"timezone" json:"timezone"`
+	CreatedAt time.Time     `bson:"created_at" json:"created_at"`
 }
 
 // DailyOccurrence enforces unique occurrences per schedule day
 type DailyOccurrence struct {
-	ID             uint             `gorm:"primaryKey" json:"id"`
-	TrackerID      uint             `gorm:"not null;index;uniqueIndex:idx_tracker_schedule_date" json:"tracker_id"`
-	ScheduleID     uint             `gorm:"not null;index;uniqueIndex:idx_tracker_schedule_date" json:"schedule_id"`
-	OccurrenceDate string           `gorm:"type:varchar(10);not null;index;uniqueIndex:idx_tracker_schedule_date" json:"occurrence_date"` // YYYY-MM-DD
-	Status         OccurrenceStatus `gorm:"type:varchar(20);not null;default:'pending'" json:"status"`
-	DeadlineAt     *time.Time       `json:"deadline_at,omitempty"`
-	CreatedAt      time.Time        `json:"created_at"`
-
-	Entries []ActivityEntry `gorm:"foreignKey:OccurrenceID" json:"entries,omitempty"`
+	ID             bson.ObjectID    `bson:"_id,omitempty" json:"id"`
+	TrackerID      bson.ObjectID    `bson:"tracker_id" json:"tracker_id"`
+	ScheduleID     bson.ObjectID    `bson:"schedule_id" json:"schedule_id"`
+	UserID         bson.ObjectID    `bson:"user_id" json:"user_id"`
+	OccurrenceDate string           `bson:"occurrence_date" json:"occurrence_date"` // YYYY-MM-DD
+	Status         OccurrenceStatus `bson:"status" json:"status"`
+	DeadlineAt     *time.Time       `bson:"deadline_at,omitempty" json:"deadline_at,omitempty"`
+	Entries        []ActivityEntry  `bson:"entries,omitempty" json:"entries,omitempty"`
+	CreatedAt      time.Time        `bson:"created_at" json:"created_at"`
 }
 
 // ActivityEntry holds check-in/out logs and measured values
 type ActivityEntry struct {
-	ID            uint       `gorm:"primaryKey" json:"id"`
-	OccurrenceID  uint       `gorm:"not null;index" json:"occurrence_id"`
-	UserID        uint       `gorm:"not null;index" json:"user_id"`
-	MeasuredValue float64    `gorm:"default:0" json:"measured_value"`
-	CheckInTime   *time.Time `json:"check_in_time,omitempty"`
-	CheckOutTime  *time.Time `json:"check_out_time,omitempty"`
-	Notes         string     `gorm:"type:text" json:"notes"`
-	CreatedAt     time.Time  `json:"created_at"`
+	ID            bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	OccurrenceID  bson.ObjectID `bson:"occurrence_id" json:"occurrence_id"`
+	UserID        bson.ObjectID `bson:"user_id" json:"user_id"`
+	MeasuredValue float64       `bson:"measured_value" json:"measured_value"`
+	CheckInTime   *time.Time    `bson:"check_in_time,omitempty" json:"check_in_time,omitempty"`
+	CheckOutTime  *time.Time    `bson:"check_out_time,omitempty" json:"check_out_time,omitempty"`
+	Notes         string        `bson:"notes" json:"notes"`
+	CreatedAt     time.Time     `bson:"created_at" json:"created_at"`
 }
 
 // ReminderSetting holds custom notification configurations
 type ReminderSetting struct {
-	ID           uint      `gorm:"primaryKey" json:"id"`
-	TrackerID    uint      `gorm:"not null;index" json:"tracker_id"`
-	ReminderTime string    `gorm:"type:varchar(10);not null" json:"reminder_time"` // "08:30"
-	IsEnabled    bool      `gorm:"default:true" json:"is_enabled"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID           bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	TrackerID    bson.ObjectID `bson:"tracker_id" json:"tracker_id"`
+	ReminderTime string        `bson:"reminder_time" json:"reminder_time"` // "08:30"
+	IsEnabled    bool          `bson:"is_enabled" json:"is_enabled"`
+	CreatedAt    time.Time     `bson:"created_at" json:"created_at"`
 }
 
 // Request and Response DTOs
 type CreateTrackerRequest struct {
-	Name           string    `json:"name" binding:"required"`
-	Category       string    `json:"category"`
-	Type           string    `json:"type" binding:"required"` // attendance or habit
-	HabitUnit      string    `json:"habit_unit"`
-	TargetQuantity float64   `json:"target_quantity"`
-	IconName       string    `json:"icon_name"`
-	Weekdays       []string  `json:"weekdays" binding:"required"` // ["mon", "tue"]
-	StartTime      string    `json:"start_time"`
-	EndTime        string    `json:"end_time"`
-	Timezone       string    `json:"timezone"`
-	ReminderTime   string    `json:"reminder_time"`
+	Name           string   `json:"name" binding:"required"`
+	Category       string   `json:"category"`
+	Type           string   `json:"type" binding:"required"` // attendance or habit
+	HabitUnit      string   `json:"habit_unit"`
+	TargetQuantity float64  `json:"target_quantity"`
+	IconName       string   `json:"icon_name"`
+	Weekdays       []string `json:"weekdays" binding:"required"` // ["mon", "tue"]
+	StartTime      string   `json:"start_time"`
+	EndTime        string   `json:"end_time"`
+	Timezone       string   `json:"timezone"`
+	ReminderTime   string   `json:"reminder_time"`
 }
 
 type LogOccurrenceRequest struct {
-	OccurrenceID  uint    `json:"occurrence_id" binding:"required"`
+	OccurrenceID  string  `json:"occurrence_id" binding:"required"`
 	Status        string  `json:"status"` // present, late, absent, excused
 	MeasuredValue float64 `json:"measured_value"`
 	Notes         string  `json:"notes"`
 }
 
 type CheckInRequest struct {
-	OccurrenceID uint   `json:"occurrence_id" binding:"required"`
+	OccurrenceID string `json:"occurrence_id" binding:"required"`
 	Action       string `json:"action" binding:"required"` // check_in or check_out
 	Notes        string `json:"notes"`
 }
 
 type TrackSummaryResponse struct {
-	Date                string  `json:"date"`
-	CompletedCount      int     `json:"completed_count"`
-	PendingCount        int     `json:"pending_count"`
-	TotalTrackedMinutes int     `json:"total_tracked_minutes"`
-	ConsistencyStreak   int     `json:"consistency_streak"`
+	Date                 string  `json:"date"`
+	CompletedCount       int     `json:"completed_count"`
+	PendingCount         int     `json:"pending_count"`
+	TotalTrackedMinutes  int     `json:"total_tracked_minutes"`
+	ConsistencyStreak    int     `json:"consistency_streak"`
 	AttendancePercentage float64 `json:"attendance_percentage"`
-	HabitProgress       float64 `json:"habit_progress"`
+	HabitProgress        float64 `json:"habit_progress"`
 }

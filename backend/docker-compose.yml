@@ -8,37 +8,29 @@ services:
     environment:
       - PORT=8080
       - GIN_MODE=${GIN_MODE:-debug}
-      - DB_HOST=postgres
-      - DB_PORT=5432
-      - DB_USER=${DB_USER:-postgres}
-      - DB_PASSWORD=${DB_PASSWORD:?DB_PASSWORD is required}
-      - DB_NAME=${DB_NAME:-performax_db}
-      - DB_SSLMODE=${DB_SSLMODE:-disable}
-      - DB_CONNECT_TIMEOUT=${DB_CONNECT_TIMEOUT:-5}
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/?replicaSet=rs0}
+      - MONGODB_NAME=${MONGODB_NAME:-performax_db}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
       - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:8080}
       - REDIS_HOST=redis
       - REDIS_PORT=6379
     depends_on:
-      postgres:
+      mongo:
         condition: service_healthy
       redis:
         condition: service_started
     restart: unless-stopped
 
-  postgres:
-    image: postgres:15-alpine
-    container_name: performax_postgres
-    environment:
-      POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
-      POSTGRES_DB: ${DB_NAME:-performax_db}
+  mongo:
+    image: mongo:8.0
+    container_name: performax_mongo
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     ports:
-      - "5432:5432"
+      - "27017:27017"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - mongo_data:/data/db
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-performax_db}"]
+      test: ["CMD", "mongosh", "--eval", "try { rs.status().ok } catch(e) { rs.initiate(); 1 }"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -53,4 +45,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  postgres_data:
+  mongo_data:

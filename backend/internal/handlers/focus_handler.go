@@ -7,17 +7,17 @@ import (
 
 	"performax/backend/internal/middleware"
 	"performax/backend/internal/models"
+	"performax/backend/internal/repositories"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 )
 
 type FocusHandler struct {
-	db *gorm.DB
+	focusRepo repositories.FocusRepository
 }
 
-func NewFocusHandler(db *gorm.DB) *FocusHandler {
-	return &FocusHandler{db: db}
+func NewFocusHandler(focusRepo repositories.FocusRepository) *FocusHandler {
+	return &FocusHandler{focusRepo: focusRepo}
 }
 
 func (h *FocusHandler) GetSessions(c *gin.Context) {
@@ -25,13 +25,13 @@ func (h *FocusHandler) GetSessions(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.focusRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
 
-	sessions := make([]models.FocusSession, 0)
-	if err := h.db.Where("user_id = ?", userID).Order("completed_at desc").Find(&sessions).Error; err != nil {
+	sessions, err := h.focusRepo.FindSessionsByUserID(c.Request.Context(), userID)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch focus sessions"})
 		return
 	}
@@ -44,7 +44,7 @@ func (h *FocusHandler) LogSession(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.focusRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
@@ -80,7 +80,7 @@ func (h *FocusHandler) LogSession(c *gin.Context) {
 		CompletedAt:     time.Now().UTC(),
 	}
 
-	if err := h.db.Create(&session).Error; err != nil {
+	if err := h.focusRepo.CreateSession(c.Request.Context(), &session); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to record focus session"})
 		return
 	}

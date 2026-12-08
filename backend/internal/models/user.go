@@ -3,23 +3,18 @@ package models
 import (
 	"time"
 
-	"gorm.io/gorm"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type User struct {
-	ID        uint           `gorm:"primaryKey" json:"id"`
-	Name      string         `gorm:"type:varchar(100);not null" json:"name"`
-	Email     string         `gorm:"type:varchar(100);uniqueIndex;not null" json:"email"`
-	Password  *string        `gorm:"type:varchar(255)" json:"-"`
-	GoogleID  *string        `gorm:"type:varchar(100);uniqueIndex" json:"-"`
-	AvatarURL string         `gorm:"type:varchar(500)" json:"avatar_url"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
-
-	Goals         []Goal               `gorm:"foreignKey:UserID" json:"goals,omitempty"`
-	FocusSessions []FocusSession       `gorm:"foreignKey:UserID" json:"focus_sessions,omitempty"`
-	Categories    []AttendanceCategory `gorm:"foreignKey:UserID" json:"categories,omitempty"`
+	ID        bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	Name      string        `bson:"name" json:"name"`
+	Email     string        `bson:"email" json:"email"`
+	Password  *string       `bson:"password,omitempty" json:"-"`
+	GoogleID  *string       `bson:"google_id,omitempty" json:"-"`
+	AvatarURL string        `bson:"avatar_url,omitempty" json:"avatar_url"`
+	CreatedAt time.Time     `bson:"created_at" json:"created_at"`
+	UpdatedAt time.Time     `bson:"updated_at" json:"updated_at"`
 }
 
 type SignupRequest struct {

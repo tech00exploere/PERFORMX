@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
 import '../models/ai_message.dart';
@@ -13,6 +12,9 @@ class AIAgentRepository {
       try {
         final response = await _apiClient.dio.post(
           ApiEndpoints.aiAgent,
+          queryParameters: {
+            'tz_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
+          },
           data: {
             'query': query,
             'user_timezone': DateTime.now().timeZoneName,
@@ -54,7 +56,12 @@ class AIAgentRepository {
   Future<Map<String, dynamic>?> fetchRAGContextSummary() async {
     if (_apiClient.hasAuthToken) {
       try {
-        final response = await _apiClient.dio.get(ApiEndpoints.aiContext);
+        final response = await _apiClient.dio.get(
+          ApiEndpoints.aiContext,
+          queryParameters: {
+            'tz_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
+          },
+        );
         if (response.statusCode == 200 && response.data != null) {
           return response.data as Map<String, dynamic>;
         }

@@ -12,28 +12,43 @@ import (
 	"performax/backend/internal/config"
 	"performax/backend/internal/middleware"
 	"performax/backend/internal/models"
+	"performax/backend/internal/repositories"
 	"performax/backend/internal/services"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type AIAgentHandler struct {
 	cfg           *config.Config
-	db            *gorm.DB
+	goalRepo      repositories.GoalRepository
+	focusRepo     repositories.FocusRepository
+	trackRepo     repositories.TrackRepository
 	geminiService services.GeminiService
 }
 
-func NewAIAgentHandler(cfg *config.Config, db *gorm.DB) *AIAgentHandler {
+func NewAIAgentHandler(cfg *config.Config, goalRepo repositories.GoalRepository, focusRepo repositories.FocusRepository, trackRepo repositories.TrackRepository) *AIAgentHandler {
 	var gService services.GeminiService
 	if cfg != nil {
 		gService = services.NewGeminiService(cfg.GeminiAPIKey, cfg.GeminiModel, cfg.GeminiTimeoutSecs)
 	}
-	return &AIAgentHandler{cfg: cfg, db: db, geminiService: gService}
+	return &AIAgentHandler{
+		cfg:           cfg,
+		goalRepo:      goalRepo,
+		focusRepo:     focusRepo,
+		trackRepo:     trackRepo,
+		geminiService: gService,
+	}
 }
 
-func NewAIAgentHandlerWithService(cfg *config.Config, db *gorm.DB, gService services.GeminiService) *AIAgentHandler {
-	return &AIAgentHandler{cfg: cfg, db: db, geminiService: gService}
+func NewAIAgentHandlerWithService(cfg *config.Config, goalRepo repositories.GoalRepository, focusRepo repositories.FocusRepository, trackRepo repositories.TrackRepository, gService services.GeminiService) *AIAgentHandler {
+	return &AIAgentHandler{
+		cfg:           cfg,
+		goalRepo:      goalRepo,
+		focusRepo:     focusRepo,
+		trackRepo:     trackRepo,
+		geminiService: gService,
+	}
 }
 
 // QueryAgent processes user questions with RAG context retrieval & Gemini LLM completion
@@ -42,7 +57,7 @@ func (h *AIAgentHandler) QueryAgent(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.goalRepo == nil || h.focusRepo == nil || h.trackRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
@@ -65,7 +80,7 @@ func (h *AIAgentHandler) QueryAgent(c *gin.Context) {
 		return
 	}
 
-	// 1. Retrieve RAG User Context from PostgreSQL
+	// 1. Retrieve RAG User Context from MongoDB
 	ragCtx, sources, err := h.retrieveRAGContext(c.Request.Context(), userID, reqLoc)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve RAG user context"})
@@ -115,7 +130,7 @@ func (h *AIAgentHandler) GetRAGContext(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if h.db == nil {
+	if h.goalRepo == nil || h.focusRepo == nil || h.trackRepo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Database unavailable"})
 		return
 	}
@@ -160,19 +175,18 @@ func (h *AIAgentHandler) resolveLocation(c *gin.Context, timezoneReq string) (*t
 	return time.UTC, nil
 }
 
-func (h *AIAgentHandler) retrieveRAGContext(ctx context.Context, userID uint, loc *time.Location) (models.RAGUserContext, []string, error) {
+func (h *AIAgentHandler) retrieveRAGContext(ctx context.Context, userID bson.ObjectID, loc *time.Location) (models.RAGUserContext, []string, error) {
 	nowLocal := time.Now().In(loc)
 	todayStr := nowLocal.Format("2006-01-02")
 
 	rag := models.RAGUserContext{
-		UserID: userID,
-		Date:   todayStr,
+		Date: todayStr,
 	}
 	sources := make([]string, 0)
 
 	// Query Goals
-	var goals []models.Goal
-	if err := h.db.WithContext(ctx).Where("user_id = ?", userID).Find(&goals).Error; err != nil {
+	goals, err := h.goalRepo.FindGoalsByUserID(ctx, userID)
+	if err != nil {
 		return rag, nil, err
 	}
 	if len(goals) > 0 {
@@ -187,8 +201,8 @@ func (h *AIAgentHandler) retrieveRAGContext(ctx context.Context, userID uint, lo
 	}
 
 	// Query Focus Sessions
-	var sessions []models.FocusSession
-	if err := h.db.WithContext(ctx).Where("user_id = ?", userID).Find(&sessions).Error; err != nil {
+	sessions, err := h.focusRepo.FindSessionsByUserID(ctx, userID)
+	if err != nil {
 		return rag, nil, err
 	}
 	if len(sessions) > 0 {
@@ -203,21 +217,18 @@ func (h *AIAgentHandler) retrieveRAGContext(ctx context.Context, userID uint, lo
 		rag.TotalFocusHours = math.Round((float64(totalMins)/60.0)*10) / 10
 	}
 
-	// Query Trackers & Daily Occurrences (Attendance vs Habit split)
-	var trackers []models.Tracker
-	if err := h.db.WithContext(ctx).Where("user_id = ? AND is_archived = false", userID).Find(&trackers).Error; err != nil {
+	// Query Trackers & Daily Occurrences
+	trackers, err := h.trackRepo.FindTrackersByUserID(ctx, userID)
+	if err != nil {
 		return rag, nil, err
 	}
-	trackerByID := make(map[uint]models.Tracker, len(trackers))
+	trackerByID := make(map[bson.ObjectID]models.Tracker, len(trackers))
 	for _, t := range trackers {
 		trackerByID[t.ID] = t
 	}
 
-	var occurrences []models.DailyOccurrence
-	if err := h.db.WithContext(ctx).Joins("JOIN trackers ON trackers.id = daily_occurrences.tracker_id").
-		Where("trackers.user_id = ? AND trackers.is_archived = false AND daily_occurrences.occurrence_date = ?", userID, todayStr).
-		Preload("Entries").
-		Find(&occurrences).Error; err != nil {
+	occurrences, err := h.trackRepo.FindOccurrencesByDate(ctx, userID, todayStr)
+	if err != nil {
 		return rag, nil, err
 	}
 
@@ -251,56 +262,20 @@ func (h *AIAgentHandler) retrieveRAGContext(ctx context.Context, userID uint, lo
 			rag.AttendancePercentage = 0.0
 		}
 
-		streak, streakErr := h.computeStreak(ctx, userID, nowLocal)
+		streak, streakErr := h.trackRepo.ComputeConsistencyStreak(ctx, userID, nowLocal)
 		if streakErr == nil {
 			rag.ConsistencyStreak = streak
 		}
 	}
 
 	// Query Reflection Entry
-	var lastEntry models.ActivityEntry
-	err := h.db.WithContext(ctx).Where("user_id = ? AND notes != ''", userID).
-		Order("created_at desc").First(&lastEntry).Error
-	if err == nil && lastEntry.Notes != "" {
+	note, errNote := h.trackRepo.FindLastUserReflection(ctx, userID)
+	if errNote == nil && note != "" {
 		sources = append(sources, "Daily Reflections")
-		rag.LastReviewReflection = lastEntry.Notes
+		rag.LastReviewReflection = note
 	}
 
 	return rag, sources, nil
-}
-
-func (h *AIAgentHandler) computeStreak(ctx context.Context, userID uint, nowLocal time.Time) (int, error) {
-	todayStr := nowLocal.Format("2006-01-02")
-	windowStart := nowLocal.AddDate(0, 0, -60).Format("2006-01-02")
-
-	var rows []models.DailyOccurrence
-	if err := h.db.WithContext(ctx).Joins("JOIN trackers ON trackers.id = daily_occurrences.tracker_id").
-		Where("trackers.user_id = ? AND trackers.is_archived = false AND daily_occurrences.occurrence_date >= ? AND daily_occurrences.occurrence_date <= ?",
-			userID, windowStart, todayStr).
-		Find(&rows).Error; err != nil {
-		return 0, err
-	}
-
-	byDate := make(map[string]bool)
-	for _, r := range rows {
-		if r.Status == models.StatusPresent || r.Status == models.StatusLate {
-			byDate[r.OccurrenceDate] = true
-		}
-	}
-
-	streak := 0
-	for offset := 0; offset < 60; offset++ {
-		dayStr := nowLocal.AddDate(0, 0, -offset).Format("2006-01-02")
-		if !byDate[dayStr] {
-			if offset == 0 {
-				continue // Today is not finished yet
-			}
-			break
-		}
-		streak++
-	}
-
-	return streak, nil
 }
 
 func (h *AIAgentHandler) synthesizeRAGResponse(query string, ctx models.RAGUserContext, sources []string) (string, []string) {

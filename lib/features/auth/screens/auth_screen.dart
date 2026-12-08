@@ -14,10 +14,13 @@ class AuthScreen extends ConsumerStatefulWidget {
 }
 
 class _AuthScreenState extends ConsumerState<AuthScreen> {
+  static final RegExp _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isSignup = false;
+  bool _obscurePassword = true;
   String? _localError;
 
   @override
@@ -26,6 +29,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  void _switchMode(bool isSignup) {
+    setState(() {
+      _isSignup = isSignup;
+      _localError = null;
+    });
+    ref.read(authProvider.notifier).clearError();
   }
 
   Future<void> _submit() async {
@@ -37,7 +48,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       setState(() => _localError = 'Please enter your name');
       return;
     }
-    if (email.isEmpty || !email.contains('@')) {
+    if (email.isEmpty || !_emailRegex.hasMatch(email)) {
       setState(() => _localError = 'Please enter a valid email address');
       return;
     }
@@ -121,10 +132,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         child: _ModeButton(
                           label: 'Sign In',
                           selected: !_isSignup,
-                          onTap: () => setState(() {
-                            _isSignup = false;
-                            _localError = null;
-                          }),
+                          onTap: () => _switchMode(false),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -132,10 +140,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         child: _ModeButton(
                           label: 'Sign Up',
                           selected: _isSignup,
-                          onTap: () => setState(() {
-                            _isSignup = true;
-                            _localError = null;
-                          }),
+                          onTap: () => _switchMode(true),
                         ),
                       ),
                     ],
@@ -164,12 +169,24 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   const SizedBox(height: 14),
                   TextField(
                     controller: _passwordController,
-                    obscureText: true,
+                    obscureText: _obscurePassword,
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => _submit(),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Password',
                       hintText: 'Minimum 6 characters',
+                      suffixIcon: IconButton(
+                        tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                        onPressed: () => setState(
+                          () => _obscurePassword = !_obscurePassword,
+                        ),
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          size: 20,
+                        ),
+                      ),
                     ),
                   ),
                   if (displayError != null) ...[

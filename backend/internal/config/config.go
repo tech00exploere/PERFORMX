@@ -19,6 +19,9 @@ type Config struct {
 	DBName             string
 	DBSSLMode          string
 	DBConnectTimeout   int
+	MongoDBURI         string
+	MongoDBName        string
+	MongoTimeoutSecs   int
 	JWTSecret          string
 	CORSAllowedOrigins []string
 	RedisHost          string
@@ -26,9 +29,10 @@ type Config struct {
 	GeminiAPIKey       string
 	GeminiModel        string
 	GeminiTimeoutSecs  int
-	GoogleProjectID    string
-	GoogleProjectName  string
-	GoogleWebClientID  string
+	GoogleProjectID        string
+	GoogleProjectName      string
+	GoogleWebClientID      string
+	GoogleAllowedClientIDs []string
 }
 
 func LoadConfig() (*Config, error) {
@@ -58,26 +62,56 @@ func LoadConfig() (*Config, error) {
 		connectTimeout = parsed
 	}
 
+	googleWebClientID := strings.TrimSpace(getEnv("GOOGLE_WEB_CLIENT_ID", ""))
+	googleAllowedClientIDs := mergeUniqueStrings(
+		parseCSV(os.Getenv("GOOGLE_ALLOWED_CLIENT_IDS")),
+		googleWebClientID,
+	)
+
 	return &Config{
-		Port:               getEnv("PORT", "8080"),
-		DBHost:             getEnv("DB_HOST", "localhost"),
-		DBPort:             getEnv("DB_PORT", "5432"),
-		DBUser:             getEnv("DB_USER", "postgres"),
-		DBPassword:         dbPassword,
-		DBName:             getEnv("DB_NAME", "performax_db"),
-		DBSSLMode:          dbSSLMode,
-		DBConnectTimeout:   connectTimeout,
-		JWTSecret:          jwtSecret,
-		CORSAllowedOrigins: parseCSV(os.Getenv("CORS_ALLOWED_ORIGINS")),
-		RedisHost:          getEnv("REDIS_HOST", "localhost"),
-		RedisPort:          getEnv("REDIS_PORT", "6379"),
-		GeminiAPIKey:       getEnv("GEMINI_API_KEY", ""),
-		GeminiModel:        getEnv("GEMINI_MODEL", "gemini-3.8-flash"),
-		GeminiTimeoutSecs:  30,
-		GoogleProjectID:    getEnv("GOOGLE_PROJECT_ID", "758111098264"),
-		GoogleProjectName:  getEnv("GOOGLE_PROJECT_NAME", "performx"),
-		GoogleWebClientID:  getEnv("GOOGLE_WEB_CLIENT_ID", ""),
+		Port:                   getEnv("PORT", "8080"),
+		DBHost:                 getEnv("DB_HOST", "localhost"),
+		DBPort:                 getEnv("DB_PORT", "5432"),
+		DBUser:                 getEnv("DB_USER", "postgres"),
+		DBPassword:             dbPassword,
+		DBName:                 getEnv("DB_NAME", "performax_db"),
+		DBSSLMode:              dbSSLMode,
+		DBConnectTimeout:       connectTimeout,
+		MongoDBURI:             getEnv("MONGODB_URI", "mongodb://localhost:27017/?replicaSet=rs0"),
+		MongoDBName:            getEnv("MONGODB_NAME", "performax_db"),
+		MongoTimeoutSecs:       30,
+		JWTSecret:              jwtSecret,
+		CORSAllowedOrigins:     parseCSV(os.Getenv("CORS_ALLOWED_ORIGINS")),
+		RedisHost:              getEnv("REDIS_HOST", "localhost"),
+		RedisPort:              getEnv("REDIS_PORT", "6379"),
+		GeminiAPIKey:           getEnv("GEMINI_API_KEY", ""),
+		GeminiModel:            getEnv("GEMINI_MODEL", "gemini-3.8-flash"),
+		GeminiTimeoutSecs:      30,
+		GoogleProjectID:        getEnv("GOOGLE_PROJECT_ID", "758111098264"),
+		GoogleProjectName:      getEnv("GOOGLE_PROJECT_NAME", "performx"),
+		GoogleWebClientID:      googleWebClientID,
+		GoogleAllowedClientIDs: googleAllowedClientIDs,
 	}, nil
+}
+
+func mergeUniqueStrings(values []string, extra ...string) []string {
+	seen := make(map[string]struct{}, len(values)+len(extra))
+	merged := make([]string, 0, len(values)+len(extra))
+	for _, candidate := range append(values, extra...) {
+		trimmed := strings.TrimSpace(candidate)
+		if trimmed == "" {
+			continue
+		}
+		if _, exists := seen[trimmed]; exists {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		merged = append(merged, trimmed)
+	}
+	if len(merged) == 0 {
+		return nil
+	}
+	return merged
 }
 
 func getEnv(key, fallback string) string {

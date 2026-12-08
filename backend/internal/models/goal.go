@@ -3,23 +3,22 @@ package models
 import (
 	"time"
 
-	"gorm.io/gorm"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type Goal struct {
-	ID             uint           `gorm:"primaryKey" json:"id"`
-	UserID         uint           `gorm:"not null;index" json:"user_id"`
-	Title          string         `gorm:"type:varchar(200);not null" json:"title"`
-	Category       string         `gorm:"type:varchar(50);not null;default:'General'" json:"category"`
-	CompletedUnits int            `gorm:"default:0" json:"completed_units"`
-	TotalUnits     int            `gorm:"not null" json:"total_units"`
-	UnitLabel      string         `gorm:"type:varchar(50);not null;default:'tasks'" json:"unit_label"`
-	Deadline       time.Time      `json:"deadline"`
-	Timeframe      string         `gorm:"type:varchar(20);not null;default:'monthly'" json:"timeframe"` // daily, weekly, monthly, yearly
-	IsCompleted    bool           `gorm:"default:false" json:"is_completed"`
-	CreatedAt      time.Time      `json:"created_at"`
-	UpdatedAt      time.Time      `json:"updated_at"`
-	DeletedAt      gorm.DeletedAt `gorm:"index" json:"-"`
+	ID             bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	UserID         bson.ObjectID `bson:"user_id" json:"user_id"`
+	Title          string        `bson:"title" json:"title"`
+	Category       string        `bson:"category" json:"category"`
+	CompletedUnits int           `bson:"completed_units" json:"completed_units"`
+	TotalUnits     int           `bson:"total_units" json:"total_units"`
+	UnitLabel      string        `bson:"unit_label" json:"unit_label"`
+	Deadline       time.Time     `bson:"deadline" json:"deadline"`
+	Timeframe      string        `bson:"timeframe" json:"timeframe"` // daily, weekly, monthly, yearly
+	IsCompleted    bool          `bson:"is_completed" json:"is_completed"`
+	CreatedAt      time.Time     `bson:"created_at" json:"created_at"`
+	UpdatedAt      time.Time     `bson:"updated_at" json:"updated_at"`
 }
 
 type CreateGoalRequest struct {
