@@ -14,10 +14,15 @@ void main() {
         reply: 'Use Pomodoro technique.',
         contextSources: ['Focus Analytics'],
         suggestions: ['Start a 25-min session'],
+        isFallback: false,
+        provider: 'gemini-3.8-flash',
+        notice: 'Live AI response generated via Google Gemini',
       );
       expect(agentMsg.isUser, isFalse);
       expect(agentMsg.text, contains('Pomodoro'));
       expect(agentMsg.contextSources, contains('Focus Analytics'));
+      expect(agentMsg.isFallback, isFalse);
+      expect(agentMsg.provider, equals('gemini-3.8-flash'));
     });
 
     test('Local RAG Fallback handles streak queries', () async {
@@ -28,6 +33,7 @@ void main() {
       expect(msg.text, contains('Consistency'));
       expect(msg.contextSources, isNotEmpty);
       expect(msg.suggestions, isNotEmpty);
+      expect(msg.isFallback, isTrue);
     });
 
     test('Local RAG Fallback handles focus queries', () async {
@@ -37,6 +43,7 @@ void main() {
       expect(msg.isUser, isFalse);
       expect(msg.text, contains('Focus'));
       expect(msg.suggestions, contains('How to increase my streak?'));
+      expect(msg.isFallback, isTrue);
     });
   });
 }

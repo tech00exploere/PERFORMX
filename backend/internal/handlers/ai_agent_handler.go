@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -13,21 +12,31 @@ import (
 	"performax/backend/internal/config"
 	"performax/backend/internal/middleware"
 	"performax/backend/internal/models"
+	"performax/backend/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
 type AIAgentHandler struct {
-	cfg *config.Config
-	db  *gorm.DB
+	cfg           *config.Config
+	db            *gorm.DB
+	geminiService services.GeminiService
 }
 
 func NewAIAgentHandler(cfg *config.Config, db *gorm.DB) *AIAgentHandler {
-	return &AIAgentHandler{cfg: cfg, db: db}
+	var gService services.GeminiService
+	if cfg != nil {
+		gService = services.NewGeminiService(cfg.GeminiAPIKey, cfg.GeminiModel, cfg.GeminiTimeoutSecs)
+	}
+	return &AIAgentHandler{cfg: cfg, db: db, geminiService: gService}
 }
 
-// QueryAgent processes user questions with RAG context retrieval
+func NewAIAgentHandlerWithService(cfg *config.Config, db *gorm.DB, gService services.GeminiService) *AIAgentHandler {
+	return &AIAgentHandler{cfg: cfg, db: db, geminiService: gService}
+}
+
+// QueryAgent processes user questions with RAG context retrieval & Gemini LLM completion
 func (h *AIAgentHandler) QueryAgent(c *gin.Context) {
 	userID, ok := middleware.UserIDFromContext(c)
 	if !ok {
@@ -63,8 +72,27 @@ func (h *AIAgentHandler) QueryAgent(c *gin.Context) {
 		return
 	}
 
-	// 2. Synthesize AI Coach Response
-	reply, suggestions := h.synthesizeRAGResponse(query, ragCtx, sources)
+	// 2. Synthesize or Generate AI Coach Response via Gemini LLM
+	var reply string
+	var suggestions []string
+	isFallback := true
+	provider := "fallback"
+	notice := "Using basic coaching suggestions. Live AI generation is temporarily unavailable."
+
+	if h.geminiService != nil {
+		res, gemErr := h.geminiService.GenerateRAGCompletion(c.Request.Context(), query, ragCtx)
+		if gemErr == nil && res != nil && strings.TrimSpace(res.Text) != "" {
+			reply = res.Text
+			isFallback = false
+			provider = res.Model
+			notice = res.Notice
+			suggestions = []string{"How to boost my streak?", "Analyze my focus hours", "What goals should I prioritize?"}
+		}
+	}
+
+	if isFallback {
+		reply, suggestions = h.synthesizeRAGResponse(query, ragCtx, sources)
+	}
 
 	response := models.AIAgentQueryResponse{
 		Query:          query,
@@ -72,6 +100,9 @@ func (h *AIAgentHandler) QueryAgent(c *gin.Context) {
 		Suggestions:    suggestions,
 		ContextSources: sources,
 		ContextSummary: ragCtx,
+		IsFallback:     isFallback,
+		Provider:       provider,
+		Notice:         notice,
 		Timestamp:      time.Now().UTC(),
 	}
 

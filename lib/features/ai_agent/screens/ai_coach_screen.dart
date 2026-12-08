@@ -46,6 +46,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(aiAgentProvider);
+    final lastAgentMsg = state.messages.reversed
+        .firstWhere((m) => !m.isUser, orElse: () => state.messages.first);
+    final isFallback = lastAgentMsg.isFallback;
 
     return Scaffold(
       appBar: AppBar(
@@ -80,16 +83,18 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.psychology_outlined,
-                  color: AppColors.goalsCyan,
+                  color: isFallback ? AppColors.warning : AppColors.goalsCyan,
                   size: 18,
                 ),
                 const SizedBox(width: 10),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'RAG Active: Context synced with your Goals, Focus & Track logs',
-                    style: TextStyle(
+                    isFallback
+                        ? 'Offline Context: Basic coaching rules active'
+                        : 'RAG Active: Live Gemini LLM synced with Goals, Focus & Track logs',
+                    style: const TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
@@ -99,11 +104,12 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
                 AdaptiveBoxHolder(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  color: AppColors.success.withValues(alpha: 0.15),
-                  child: const Text(
-                    'LIVE',
+                  color: (isFallback ? AppColors.warning : AppColors.success)
+                      .withValues(alpha: 0.15),
+                  child: Text(
+                    isFallback ? 'OFFLINE' : 'LIVE RAG',
                     style: TextStyle(
-                      color: AppColors.success,
+                      color: isFallback ? AppColors.warning : AppColors.success,
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
                     ),
@@ -320,7 +326,7 @@ class _AILoadingBubble extends StatelessWidget {
               ),
               SizedBox(width: 10),
               Text(
-                'AI Agent synthesizing RAG advice...',
+                'Gemini LLM synthesizing RAG advice...',
                 style: TextStyle(
                   color: AppColors.textMuted,
                   fontSize: 12,

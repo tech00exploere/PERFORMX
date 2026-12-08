@@ -15,6 +15,9 @@ type AIAgentQueryResponse struct {
 	Suggestions    []string        `json:"suggestions"`
 	ContextSources []string        `json:"context_sources"`
 	ContextSummary RAGUserContext `json:"context_summary"`
+	IsFallback     bool            `json:"is_fallback"`
+	Provider       string          `json:"provider"`
+	Notice         string          `json:"notice"`
 	Timestamp      time.Time       `json:"timestamp"`
 }
 

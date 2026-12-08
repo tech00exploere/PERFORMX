@@ -24,6 +24,8 @@ type Config struct {
 	RedisHost          string
 	RedisPort          string
 	GeminiAPIKey       string
+	GeminiModel        string
+	GeminiTimeoutSecs  int
 	GoogleProjectID    string
 	GoogleProjectName  string
 	GoogleWebClientID  string
@@ -70,6 +72,8 @@ func LoadConfig() (*Config, error) {
 		RedisHost:          getEnv("REDIS_HOST", "localhost"),
 		RedisPort:          getEnv("REDIS_PORT", "6379"),
 		GeminiAPIKey:       getEnv("GEMINI_API_KEY", ""),
+		GeminiModel:        getEnv("GEMINI_MODEL", "gemini-3.8-flash"),
+		GeminiTimeoutSecs:  30,
 		GoogleProjectID:    getEnv("GOOGLE_PROJECT_ID", "758111098264"),
 		GoogleProjectName:  getEnv("GOOGLE_PROJECT_NAME", "performx"),
 		GoogleWebClientID:  getEnv("GOOGLE_WEB_CLIENT_ID", ""),

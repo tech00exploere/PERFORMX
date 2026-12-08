@@ -30,11 +30,17 @@ class AIAgentRepository {
                   ?.map((e) => e.toString())
                   .toList() ??
               [];
+          final isFallback = data['is_fallback'] == true;
+          final provider = data['provider']?.toString() ?? 'gemini';
+          final notice = data['notice']?.toString() ?? '';
 
           return AIMessage.agent(
             reply: reply,
             contextSources: sources,
             suggestions: suggestions,
+            isFallback: isFallback,
+            provider: provider,
+            notice: notice,
           );
         }
       } catch (e) {
@@ -73,6 +79,9 @@ class AIAgentRepository {
           'What goals should I prioritize?',
           'How to build better morning habits?',
         ],
+        isFallback: true,
+        provider: 'offline_fallback',
+        notice: 'Using basic coaching suggestions (Offline Mode).',
       );
     }
 
@@ -86,6 +95,9 @@ class AIAgentRepository {
           'What goals should I prioritize?',
           'How to avoid daily distractions?',
         ],
+        isFallback: true,
+        provider: 'offline_fallback',
+        notice: 'Using basic coaching suggestions (Offline Mode).',
       );
     }
 
@@ -99,6 +111,9 @@ class AIAgentRepository {
           'Analyze my focus hours',
           'How to maintain work-life balance?',
         ],
+        isFallback: true,
+        provider: 'offline_fallback',
+        notice: 'Using basic coaching suggestions (Offline Mode).',
       );
     }
 
@@ -111,6 +126,9 @@ class AIAgentRepository {
         'Analyze my focus hours',
         'How can I reach my goals faster?',
       ],
+      isFallback: true,
+      provider: 'offline_fallback',
+      notice: 'Using basic coaching suggestions (Offline Mode).',
     );
   }
 }
