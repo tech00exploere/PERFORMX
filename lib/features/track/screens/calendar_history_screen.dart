@@ -618,13 +618,22 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
                           ],
                         ),
                         if (_selectedDateReview != null)
-                          Text(
-                            '${_selectedDateReview!['rating'] ?? 4} / 5 ⭐',
-                            style: const TextStyle(
-                              color: AppColors.warning,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
+                          Row(
+                            children: [
+                              Text(
+                                '${_selectedDateReview!['rating'] ?? 4} / 5 ',
+                                style: const TextStyle(
+                                  color: AppColors.warning,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              const Icon(
+                                Icons.star_rounded,
+                                size: 14,
+                                color: AppColors.warning,
+                              ),
+                            ],
                           ),
                       ],
                     ),

@@ -3,14 +3,58 @@ import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
 
 class AppTheme {
+  static const List<String> glyphFallback = [
+    'Noto Sans Symbols',
+    'Noto Color Emoji',
+    'Segoe UI Emoji',
+    'Apple Color Emoji',
+    'sans-serif',
+  ];
+
   static ThemeData get darkTheme {
-    final textTheme = GoogleFonts.plusJakartaSansTextTheme(
+    final baseTextTheme = GoogleFonts.plusJakartaSansTextTheme(
       ThemeData.dark().textTheme,
+    );
+
+    final textTheme = baseTextTheme.copyWith(
+      displayLarge: baseTextTheme.displayLarge?.copyWith(
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.bold,
+        fontFamilyFallback: glyphFallback,
+      ),
+      headlineMedium: baseTextTheme.headlineMedium?.copyWith(
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.w700,
+        fontFamilyFallback: glyphFallback,
+      ),
+      titleLarge: baseTextTheme.titleLarge?.copyWith(
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.w600,
+        fontFamilyFallback: glyphFallback,
+      ),
+      titleMedium: baseTextTheme.titleMedium?.copyWith(
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.w600,
+        fontFamilyFallback: glyphFallback,
+      ),
+      bodyLarge: baseTextTheme.bodyLarge?.copyWith(
+        color: AppColors.textPrimary,
+        fontFamilyFallback: glyphFallback,
+      ),
+      bodyMedium: baseTextTheme.bodyMedium?.copyWith(
+        color: AppColors.textSecondary,
+        fontFamilyFallback: glyphFallback,
+      ),
+      bodySmall: baseTextTheme.bodySmall?.copyWith(
+        color: AppColors.textMuted,
+        fontFamilyFallback: glyphFallback,
+      ),
     );
 
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
+      fontFamilyFallback: glyphFallback,
       scaffoldBackgroundColor: AppColors.background,
       primaryColor: AppColors.primary,
       colorScheme: const ColorScheme.dark(
@@ -21,33 +65,7 @@ class AppTheme {
         onPrimary: Colors.white,
         onSurface: AppColors.textPrimary,
       ),
-      textTheme: textTheme.copyWith(
-        displayLarge: textTheme.displayLarge?.copyWith(
-          color: AppColors.textPrimary,
-          fontWeight: FontWeight.bold,
-        ),
-        headlineMedium: textTheme.headlineMedium?.copyWith(
-          color: AppColors.textPrimary,
-          fontWeight: FontWeight.w700,
-        ),
-        titleLarge: textTheme.titleLarge?.copyWith(
-          color: AppColors.textPrimary,
-          fontWeight: FontWeight.w600,
-        ),
-        titleMedium: textTheme.titleMedium?.copyWith(
-          color: AppColors.textPrimary,
-          fontWeight: FontWeight.w600,
-        ),
-        bodyLarge: textTheme.bodyLarge?.copyWith(
-          color: AppColors.textPrimary,
-        ),
-        bodyMedium: textTheme.bodyMedium?.copyWith(
-          color: AppColors.textSecondary,
-        ),
-        bodySmall: textTheme.bodySmall?.copyWith(
-          color: AppColors.textMuted,
-        ),
-      ),
+      textTheme: textTheme,
       cardTheme: CardThemeData(
         color: AppColors.cardBackground,
         elevation: 0,
@@ -66,6 +84,7 @@ class AppTheme {
           color: AppColors.textPrimary,
           fontSize: 20,
           fontWeight: FontWeight.bold,
+          fontFamilyFallback: glyphFallback,
         ),
       ),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
@@ -97,8 +116,14 @@ class AppTheme {
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: AppColors.primary, width: 2),
         ),
-        labelStyle: const TextStyle(color: AppColors.textSecondary),
-        hintStyle: const TextStyle(color: AppColors.textMuted),
+        labelStyle: const TextStyle(
+          color: AppColors.textSecondary,
+          fontFamilyFallback: glyphFallback,
+        ),
+        hintStyle: const TextStyle(
+          color: AppColors.textMuted,
+          fontFamilyFallback: glyphFallback,
+        ),
       ),
       dividerTheme: const DividerThemeData(
         color: AppColors.borderSubtle,

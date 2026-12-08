@@ -273,13 +273,24 @@ class _ChatMessageBubble extends StatelessWidget {
                             vertical: 2,
                           ),
                           color: AppColors.focusPurple.withValues(alpha: 0.15),
-                          child: Text(
-                            '📍 $source',
-                            style: const TextStyle(
-                              color: AppColors.focusPurple,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.location_on_rounded,
+                                size: 10,
+                                color: AppColors.focusPurple,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                source,
+                                style: const TextStyle(
+                                  color: AppColors.focusPurple,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
                           ),
                         );
                       }).toList(),
