@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../../core/services/local_storage_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/adaptive_box_holder.dart';
+import '../../dashboard/daily_review_dialog.dart';
+
+import '../models/tracker.dart';
 import '../models/tracker_entry.dart';
 import '../providers/track_provider.dart';
 
@@ -16,28 +20,37 @@ class CalendarHistoryScreen extends ConsumerStatefulWidget {
 
 class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
   DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  DateTime _selectedDate = DateTime.now();
   bool _isLoading = true;
   String? _errorMessage;
   TrackHistoryResult? _history;
+  Map<String, dynamic>? _selectedDateReview;
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(_loadMonth);
+    Future.microtask(_loadMonthAndSelectedDate);
   }
 
-  Future<void> _loadMonth() async {
+  Future<void> _loadMonthAndSelectedDate() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
     final monthKey = DateFormat('yyyy-MM').format(_selectedMonth);
+    final dateKey = DateFormat('yyyy-MM-dd').format(_selectedDate);
+
     try {
       final result =
           await ref.read(trackProvider.notifier).fetchHistory(month: monthKey);
+      final review = await ref
+          .read(localStorageServiceProvider)
+          .getDailyReview(dateKey);
+
       if (!mounted) return;
       setState(() {
         _history = result;
+        _selectedDateReview = review;
         _isLoading = false;
       });
     } catch (e) {
@@ -49,19 +62,37 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
     }
   }
 
+  void _onDateSelected(DateTime date) async {
+    setState(() {
+      _selectedDate = date;
+    });
+    final dateKey = DateFormat('yyyy-MM-dd').format(date);
+    final review = await ref
+        .read(localStorageServiceProvider)
+        .getDailyReview(dateKey);
+    if (!mounted) return;
+    setState(() {
+      _selectedDateReview = review;
+    });
+  }
+
   void _changeMonth(int delta) {
     setState(() {
       _selectedMonth = DateTime(
         _selectedMonth.year,
         _selectedMonth.month + delta,
       );
+      _selectedDate = DateTime(_selectedMonth.year, _selectedMonth.month, 1);
     });
-    _loadMonth();
+    _loadMonthAndSelectedDate();
   }
 
   @override
   Widget build(BuildContext context) {
     final monthStr = DateFormat('MMMM yyyy').format(_selectedMonth);
+    final selectedDateStr = DateFormat('EEEE, d MMM yyyy').format(_selectedDate);
+    final selectedDateKey = DateFormat('yyyy-MM-dd').format(_selectedDate);
+
     final daysInMonth =
         DateTime(_selectedMonth.year, _selectedMonth.month + 1, 0).day;
     final leadingEmpty =
@@ -74,12 +105,17 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
     }
     final summary = _history?.summary ?? const TrackHistorySummary();
 
+    final selectedOccs = byDate[selectedDateKey] ?? const <DailyOccurrence>[];
+    final trackersMap = {
+      for (var t in ref.watch(trackProvider).trackers) t.id: t
+    };
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Calendar & History'),
       ),
       body: RefreshIndicator(
-        onRefresh: _loadMonth,
+        onRefresh: _loadMonthAndSelectedDate,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(20.0),
@@ -121,11 +157,12 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
                     _errorMessage!,
-                    style: const TextStyle(color: AppColors.danger, fontSize: 13),
+                    style:
+                        const TextStyle(color: AppColors.danger, fontSize: 13),
                   ),
                 ),
 
-              // Monthly Heatmap Calendar Box
+              // Monthly Heatmap Calendar Grid Box
               AdaptiveBoxHolder(
                 padding: const EdgeInsets.all(16),
                 color: AppColors.cardBackground,
@@ -167,29 +204,41 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
                             return const SizedBox.shrink();
                           }
                           final dayNum = index - leadingEmpty + 1;
-                          final dateKey = DateFormat('yyyy-MM-dd').format(
-                            DateTime(
-                              _selectedMonth.year,
-                              _selectedMonth.month,
-                              dayNum,
-                            ),
+                          final cellDate = DateTime(
+                            _selectedMonth.year,
+                            _selectedMonth.month,
+                            dayNum,
                           );
-                          final dayOccs = byDate[dateKey] ?? const [];
-                          final cellStyle = _styleForDay(dayOccs);
+                          final dateKey =
+                              DateFormat('yyyy-MM-dd').format(cellDate);
+                          final isSelected = cellDate.year == _selectedDate.year &&
+                              cellDate.month == _selectedDate.month &&
+                              cellDate.day == _selectedDate.day;
 
-                          return Container(
-                            decoration: BoxDecoration(
-                              color: cellStyle.backgroundColor,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: cellStyle.borderColor),
-                            ),
-                            child: Center(
-                              child: Text(
-                                '$dayNum',
-                                style: TextStyle(
-                                  color: cellStyle.textColor,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
+                          final dayOccs = byDate[dateKey] ?? const [];
+                          final cellStyle = _styleForDay(dayOccs, isSelected);
+
+                          return GestureDetector(
+                            onTap: () => _onDateSelected(cellDate),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: cellStyle.backgroundColor,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: cellStyle.borderColor,
+                                  width: isSelected ? 2.0 : 1.0,
+                                ),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  '$dayNum',
+                                  style: TextStyle(
+                                    color: cellStyle.textColor,
+                                    fontSize: 11,
+                                    fontWeight: isSelected
+                                        ? FontWeight.black
+                                        : FontWeight.bold,
+                                  ),
                                 ),
                               ),
                             ),
@@ -201,8 +250,286 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
               ),
               const SizedBox(height: 24),
 
+              // Selected Date Details Section Header
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    selectedDateStr,
+                    style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  AdaptiveBoxHolder(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 3),
+                    color: AppColors.primary.withValues(alpha: 0.15),
+                    child: const Text(
+                      'SELECTED DATE',
+                      style: TextStyle(
+                        color: AppColors.primary,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // 1. Time-Locked Attendance & Activity Records Panel
+              AdaptiveBoxHolder(
+                padding: const EdgeInsets.all(16),
+                color: AppColors.cardBackground,
+                border: Border.all(color: AppColors.border),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.lock_clock_rounded,
+                            color: AppColors.attendanceOrange, size: 18),
+                        SizedBox(width: 8),
+                        Text(
+                          'Time-Locked Attendance & Activity Logs',
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (selectedOccs.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Text(
+                          'No scheduled activities logged on this date.',
+                          style: TextStyle(
+                            color: AppColors.textMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      )
+                    else
+                      ...selectedOccs.map((occ) {
+                        final tracker = trackersMap[occ.trackerId] ??
+                            Tracker(
+                              id: occ.trackerId,
+                              name: 'Activity #${occ.trackerId}',
+                              category: 'General',
+                              type: TrackerType.attendance,
+                            );
+                        final checkInTime = occ.entries.isNotEmpty &&
+                                occ.entries.first.checkInTime != null
+                            ? DateFormat('hh:mm a')
+                                .format(occ.entries.first.checkInTime!)
+                            : 'N/A';
+                        final isLocked = occ.status != TrackAttendanceStatus.pending;
+
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.cardSecondary,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Row(
+                            children: [
+                              AdaptiveBoxHolder(
+                                width: 36,
+                                height: 36,
+                                color: _statusColor(occ.status)
+                                    .withValues(alpha: 0.15),
+                                child: Center(
+                                  child: Icon(
+                                    _statusIcon(occ.status),
+                                    color: _statusColor(occ.status),
+                                    size: 18,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      tracker.name,
+                                      style: const TextStyle(
+                                        color: AppColors.textPrimary,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Check-In: $checkInTime • ${occ.status.name.toUpperCase()}',
+                                      style: const TextStyle(
+                                        color: AppColors.textSecondary,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (isLocked)
+                                AdaptiveBoxHolder(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  color: AppColors.cardBackground,
+                                  border: Border.all(color: AppColors.border),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.lock_rounded,
+                                          size: 10, color: AppColors.textMuted),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        'LOCKED',
+                                        style: TextStyle(
+                                          color: AppColors.textMuted,
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // 2. Calendar Daily Performance Report Panel
+              AdaptiveBoxHolder(
+                padding: const EdgeInsets.all(16),
+                color: AppColors.cardBackground,
+                border: Border.all(color: AppColors.border),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.rate_review_rounded,
+                                color: AppColors.primary, size: 18),
+                            SizedBox(width: 8),
+                            Text(
+                              'Daily Performance Report',
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_selectedDateReview != null)
+                          Text(
+                            '${_selectedDateReview!['rating'] ?? 4} / 5 ⭐',
+                            style: const TextStyle(
+                              color: AppColors.warning,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (_selectedDateReview == null) ...[
+                      const Text(
+                        'No reflection report recorded for this date.',
+                        style: TextStyle(
+                          color: AppColors.textMuted,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () {
+                          showDialog(
+                            context: context,
+                            builder: (context) => const DailyReviewDialog(),
+                          ).then((_) => _loadMonthAndSelectedDate());
+                        },
+                        icon: const Icon(Icons.add,
+                            size: 16, color: AppColors.primary),
+                        label: const Text(
+                          'Record Reflection Report',
+                          style: TextStyle(
+                            color: AppColors.primary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ] else ...[
+                      if ((_selectedDateReview!['accomplished'] ?? '')
+                          .toString()
+                          .isNotEmpty) ...[
+                        const Text(
+                          'Accomplishments:',
+                          style: TextStyle(
+                            color: AppColors.success,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _selectedDateReview!['accomplished'].toString(),
+                          style: const TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      if ((_selectedDateReview!['improvement'] ?? '')
+                          .toString()
+                          .isNotEmpty) ...[
+                        const Text(
+                          'Focus / Improvement:',
+                          style: TextStyle(
+                            color: AppColors.goalsCyan,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _selectedDateReview!['improvement'].toString(),
+                          style: const TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              // Monthly Summary Box
               const Text(
-                'Monthly Progress Summary',
+                'Monthly Summary Breakdown',
                 style: TextStyle(
                   color: AppColors.textPrimary,
                   fontSize: 16,
@@ -251,11 +578,45 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
     );
   }
 
-  _DayCellStyle _styleForDay(List<DailyOccurrence> occs) {
+  Color _statusColor(TrackAttendanceStatus status) {
+    switch (status) {
+      case TrackAttendanceStatus.present:
+        return AppColors.success;
+      case TrackAttendanceStatus.late:
+        return AppColors.warning;
+      case TrackAttendanceStatus.absent:
+        return AppColors.danger;
+      case TrackAttendanceStatus.excused:
+        return AppColors.focusPurple;
+      case TrackAttendanceStatus.pending:
+      default:
+        return AppColors.attendanceOrange;
+    }
+  }
+
+  IconData _statusIcon(TrackAttendanceStatus status) {
+    switch (status) {
+      case TrackAttendanceStatus.present:
+        return Icons.check_circle_rounded;
+      case TrackAttendanceStatus.late:
+        return Icons.access_time_filled_rounded;
+      case TrackAttendanceStatus.absent:
+        return Icons.cancel_rounded;
+      case TrackAttendanceStatus.excused:
+        return Icons.info_rounded;
+      case TrackAttendanceStatus.pending:
+      default:
+        return Icons.schedule_rounded;
+    }
+  }
+
+  _DayCellStyle _styleForDay(List<DailyOccurrence> occs, bool isSelected) {
     if (occs.isEmpty) {
-      return const _DayCellStyle(
-        backgroundColor: AppColors.cardSecondary,
-        borderColor: AppColors.border,
+      return _DayCellStyle(
+        backgroundColor: isSelected
+            ? AppColors.primary.withValues(alpha: 0.25)
+            : AppColors.cardSecondary,
+        borderColor: isSelected ? AppColors.primary : AppColors.border,
         textColor: AppColors.textMuted,
       );
     }
@@ -270,27 +631,27 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
     if (hasAbsent) {
       return _DayCellStyle(
         backgroundColor: AppColors.danger.withValues(alpha: 0.22),
-        borderColor: AppColors.danger.withValues(alpha: 0.6),
+        borderColor: isSelected ? Colors.white : AppColors.danger.withValues(alpha: 0.6),
         textColor: AppColors.textPrimary,
       );
     }
     if (hasLate) {
       return _DayCellStyle(
         backgroundColor: AppColors.warning.withValues(alpha: 0.22),
-        borderColor: AppColors.warning.withValues(alpha: 0.6),
+        borderColor: isSelected ? Colors.white : AppColors.warning.withValues(alpha: 0.6),
         textColor: AppColors.textPrimary,
       );
     }
     if (hasDone) {
       return _DayCellStyle(
         backgroundColor: AppColors.success.withValues(alpha: 0.28),
-        borderColor: AppColors.success.withValues(alpha: 0.6),
+        borderColor: isSelected ? Colors.white : AppColors.success.withValues(alpha: 0.6),
         textColor: AppColors.textPrimary,
       );
     }
     return _DayCellStyle(
       backgroundColor: AppColors.primary.withValues(alpha: 0.15),
-      borderColor: AppColors.primary.withValues(alpha: 0.4),
+      borderColor: isSelected ? AppColors.primary : AppColors.primary.withValues(alpha: 0.4),
       textColor: AppColors.textPrimary,
     );
   }
