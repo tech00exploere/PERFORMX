@@ -88,6 +88,27 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  test('DailyTimeStat and TrackHistoryResult JSON parsing', () {
+    final result = TrackHistoryResult.fromJson({
+      'month': '2026-12',
+      'occurrences': [],
+      'daily_time_stats': {
+        '2026-12-07': {
+          'total_minutes': 180,
+          'categories': {'Health': 60, 'Education': 120}
+        }
+      },
+      'summary': {'total_occurrences': 2}
+    });
+
+    expect(result.month, equals('2026-12'));
+    expect(result.dailyTimeStats['2026-12-07']?.totalMinutes, equals(180));
+    expect(
+      result.dailyTimeStats['2026-12-07']?.categories['Health'],
+      equals(60),
+    );
+  });
+
   testWidgets('TrackDashboardScreen renders summed habit progress and tabs',
       (WidgetTester tester) async {
     await tester.pumpWidget(

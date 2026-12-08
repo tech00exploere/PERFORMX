@@ -40,6 +40,7 @@ class ActivityEntry {
         'check_out_time': checkOutTime?.toIso8601String(),
         'notes': notes,
       };
+
   ActivityEntry copyWith({
     String? id,
     String? occurrenceId,
@@ -143,6 +144,29 @@ class DailyOccurrence {
   }
 }
 
+class DailyTimeStat {
+  final int totalMinutes;
+  final Map<String, int> categories;
+
+  const DailyTimeStat({
+    this.totalMinutes = 0,
+    this.categories = const {},
+  });
+
+  factory DailyTimeStat.fromJson(Map<String, dynamic> json) {
+    final catMap = <String, int>{};
+    if (json['categories'] is Map) {
+      (json['categories'] as Map).forEach((key, val) {
+        catMap[key.toString()] = (val as num?)?.toInt() ?? 0;
+      });
+    }
+    return DailyTimeStat(
+      totalMinutes: (json['total_minutes'] as num?)?.toInt() ?? 0,
+      categories: catMap,
+    );
+  }
+}
+
 class TrackHistorySummary {
   final int totalOccurrences;
   final int presentCount;
@@ -205,11 +229,13 @@ class TrackHistorySummary {
 class TrackHistoryResult {
   final String month;
   final List<DailyOccurrence> occurrences;
+  final Map<String, DailyTimeStat> dailyTimeStats;
   final TrackHistorySummary summary;
 
   const TrackHistoryResult({
     required this.month,
     required this.occurrences,
+    this.dailyTimeStats = const {},
     required this.summary,
   });
 
@@ -218,13 +244,25 @@ class TrackHistoryResult {
     final occurrences = rawOccs
         .map((o) => DailyOccurrence.fromJson(o as Map<String, dynamic>))
         .toList();
+
+    final timeStatsMap = <String, DailyTimeStat>{};
+    if (json['daily_time_stats'] is Map) {
+      (json['daily_time_stats'] as Map).forEach((key, val) {
+        if (val is Map<String, dynamic>) {
+          timeStatsMap[key.toString()] = DailyTimeStat.fromJson(val);
+        }
+      });
+    }
+
     final summaryJson = json['summary'];
     final summary = summaryJson is Map<String, dynamic>
         ? TrackHistorySummary.fromJson(summaryJson)
         : TrackHistorySummary.fromOccurrences(occurrences);
+
     return TrackHistoryResult(
       month: json['month']?.toString() ?? '',
       occurrences: occurrences,
+      dailyTimeStats: timeStatsMap,
       summary: summary,
     );
   }

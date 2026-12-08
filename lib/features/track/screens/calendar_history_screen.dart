@@ -87,6 +87,27 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
     _loadMonthAndSelectedDate();
   }
 
+  String _formatMinutes(int minutes) {
+    if (minutes <= 0) return '0 mins';
+    final hrs = minutes ~/ 60;
+    final mins = minutes % 60;
+    if (hrs == 0) return '$mins mins';
+    if (mins == 0) return '$hrs hrs';
+    return '$hrs hrs $mins mins';
+  }
+
+  Color _categoryColor(int index) {
+    const colors = [
+      AppColors.primary,
+      AppColors.goalsCyan,
+      AppColors.focusPurple,
+      AppColors.attendanceOrange,
+      AppColors.success,
+      AppColors.warning,
+    ];
+    return colors[index % colors.length];
+  }
+
   @override
   Widget build(BuildContext context) {
     final monthStr = DateFormat('MMMM yyyy').format(_selectedMonth);
@@ -106,6 +127,9 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
     final summary = _history?.summary ?? const TrackHistorySummary();
 
     final selectedOccs = byDate[selectedDateKey] ?? const <DailyOccurrence>[];
+    final selectedTimeStat = _history?.dailyTimeStats[selectedDateKey] ??
+        const DailyTimeStat(totalMinutes: 0, categories: {});
+
     final trackersMap = {
       for (var t in ref.watch(trackProvider).trackers) t.id: t
     };
@@ -236,7 +260,7 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
                                     color: cellStyle.textColor,
                                     fontSize: 11,
                                     fontWeight: isSelected
-                                        ? FontWeight.black
+                                        ? FontWeight.w900
                                         : FontWeight.bold,
                                   ),
                                 ),
@@ -279,7 +303,136 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
               ),
               const SizedBox(height: 12),
 
-              // 1. Time-Locked Attendance & Activity Records Panel
+              // 1. Total Worked Time & Category Distribution Card
+              AdaptiveBoxHolder(
+                padding: const EdgeInsets.all(16),
+                color: AppColors.cardBackground,
+                border: Border.all(color: AppColors.border),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.timer_outlined,
+                                color: AppColors.focusPurple, size: 18),
+                            SizedBox(width: 8),
+                            Text(
+                              'Total Worked Time',
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        ),
+                        AdaptiveBoxHolder(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          color: AppColors.focusPurple.withValues(alpha: 0.15),
+                          child: Text(
+                            _formatMinutes(selectedTimeStat.totalMinutes),
+                            style: const TextStyle(
+                              color: AppColors.focusPurple,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (selectedTimeStat.totalMinutes > 0 &&
+                        selectedTimeStat.categories.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Category Time Distribution:',
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+
+                      // Multi-colored distribution bar
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: SizedBox(
+                          height: 10,
+                          child: Row(
+                            children: selectedTimeStat.categories.entries
+                                .toList()
+                                .asMap()
+                                .entries
+                                .map((entry) {
+                              final idx = entry.key;
+                              final catMins = entry.value.value;
+                              final flex = (catMins /
+                                      selectedTimeStat.totalMinutes *
+                                      100)
+                                  .round();
+                              return Expanded(
+                                flex: flex > 0 ? flex : 1,
+                                child: Container(
+                                  color: _categoryColor(idx),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Category Legend
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        children: selectedTimeStat.categories.entries
+                            .toList()
+                            .asMap()
+                            .entries
+                            .map((entry) {
+                          final idx = entry.key;
+                          final catName = entry.value.key;
+                          final mins = entry.value.value;
+                          final pct = ((mins / selectedTimeStat.totalMinutes) *
+                                  100)
+                              .toInt();
+
+                          return Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: _categoryColor(idx),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '$catName: ${_formatMinutes(mins)} ($pct%)',
+                                style: const TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // 2. Time-Locked Attendance & Activity Records Panel
               AdaptiveBoxHolder(
                 padding: const EdgeInsets.all(16),
                 color: AppColors.cardBackground,
@@ -409,7 +562,7 @@ class _CalendarHistoryScreenState extends ConsumerState<CalendarHistoryScreen> {
               ),
               const SizedBox(height: 16),
 
-              // 2. Calendar Daily Performance Report Panel
+              // 3. Calendar Daily Performance Report Panel
               AdaptiveBoxHolder(
                 padding: const EdgeInsets.all(16),
                 color: AppColors.cardBackground,

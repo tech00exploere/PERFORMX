@@ -766,6 +766,71 @@ func (h *TrackHandler) GetTrackerHistory(c *gin.Context) {
 		}
 	}
 
+	var trackers []models.Tracker
+	if err := h.db.Where("user_id = ? AND is_archived = false", userID).Find(&trackers).Error; err == nil {
+		trackerByID := make(map[uint]models.Tracker, len(trackers))
+		for _, t := range trackers {
+			trackerByID[t.ID] = t
+		}
+
+		type DayStat struct {
+			TotalMinutes int            `json:"total_minutes"`
+			Categories   map[string]int `json:"categories"`
+		}
+		dailyTimeStats := make(map[string]*DayStat)
+
+		for _, occ := range occurrences {
+			dateKey := occ.OccurrenceDate
+			stat, exists := dailyTimeStats[dateKey]
+			if !exists {
+				stat = &DayStat{
+					TotalMinutes: 0,
+					Categories:   make(map[string]int),
+				}
+				dailyTimeStats[dateKey] = stat
+			}
+
+			tracker, known := trackerByID[occ.TrackerID]
+			catName := "General"
+			if known && tracker.Category != "" {
+				catName = tracker.Category
+			}
+
+			occMins := 0
+			for _, entry := range occ.Entries {
+				if entry.CheckInTime != nil && entry.CheckOutTime != nil && entry.CheckOutTime.After(*entry.CheckInTime) {
+					occMins += int(entry.CheckOutTime.Sub(*entry.CheckInTime).Minutes())
+				} else if entry.MeasuredValue > 0 {
+					if known && tracker.HabitUnit == models.HabitUnitHours {
+						occMins += int(math.Round(entry.MeasuredValue * 60.0))
+					} else {
+						occMins += int(math.Round(entry.MeasuredValue))
+					}
+				}
+			}
+
+			stat.TotalMinutes += occMins
+			if occMins > 0 {
+				stat.Categories[catName] += occMins
+			}
+		}
+
+		c.JSON(http.StatusOK, gin.H{
+			"month":            monthStr,
+			"occurrences":      occurrences,
+			"daily_time_stats": dailyTimeStats,
+			"summary": gin.H{
+				"total_occurrences": len(occurrences),
+				"present_count":     presentCount,
+				"late_count":        lateCount,
+				"absent_count":      absentCount,
+				"excused_count":     excusedCount,
+				"pending_count":     pendingCount,
+			},
+		})
+		return
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"month":       monthStr,
 		"occurrences": occurrences,
