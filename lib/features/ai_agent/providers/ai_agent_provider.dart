@@ -47,18 +47,7 @@ class AIAgentNotifier extends Notifier<AIAgentState> {
   AIAgentState build() {
     _repository = ref.watch(aiAgentRepositoryProvider);
     return AIAgentState(
-      messages: [
-        AIMessage.agent(
-          reply:
-              '👋 Hi! I am your **PERFORMX RAG AI Growth Agent**.\nI analyze your real-time goals, focus sessions, attendance, and daily reflections to help you optimize work, stay consistent, and achieve personal growth.\n\nWhat would you like assistance with today?',
-          contextSources: ['Goals', 'Focus Analytics', 'Track Records'],
-          suggestions: [
-            'How to boost my streak?',
-            'Analyze my focus hours',
-            'How can I reach my goals faster?',
-          ],
-        ),
-      ],
+      messages: const [],
     );
   }
 
@@ -93,7 +82,7 @@ class AIAgentNotifier extends Notifier<AIAgentState> {
   }
 
   void clearConversation() {
-    state = build();
+    state = AIAgentState(messages: const []);
   }
 }
 

@@ -121,19 +121,61 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
 
           // Messages List
           Expanded(
-            child: ListView.builder(
-              controller: _scrollController,
-              padding: const EdgeInsets.all(16),
-              itemCount: state.messages.length + (state.isLoading ? 1 : 0),
-              itemBuilder: (context, index) {
-                if (index < state.messages.length) {
-                  final msg = state.messages[index];
-                  return _ChatMessageBubble(message: msg);
-                } else {
-                  return const _AILoadingBubble();
-                }
-              },
-            ),
+            child: state.messages.isEmpty && !state.isLoading
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32.0),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          AdaptiveBoxHolder(
+                            width: 60,
+                            height: 60,
+                            color: AppColors.primary.withValues(alpha: 0.15),
+                            child: const Center(
+                              child: Icon(
+                                Icons.auto_awesome_rounded,
+                                color: AppColors.primary,
+                                size: 30,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'PERFORMX AI Growth Coach',
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Ask any productivity question or select a quick prompt below to launch your conversation.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: AppColors.textMuted,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.all(16),
+                    itemCount:
+                        state.messages.length + (state.isLoading ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (index < state.messages.length) {
+                        final msg = state.messages[index];
+                        return _ChatMessageBubble(message: msg);
+                      } else {
+                        return const _AILoadingBubble();
+                      }
+                    },
+                  ),
           ),
 
           // Quick Prompt Suggestions
