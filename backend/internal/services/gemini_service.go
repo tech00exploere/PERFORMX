@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -13,6 +14,8 @@ import (
 
 	"performax/backend/internal/models"
 )
+
+const defaultGeminiBaseURL = "https://generativelanguage.googleapis.com"
 
 type GeminiResult struct {
 	Text     string `json:"text"`
@@ -28,19 +31,30 @@ type GeminiService interface {
 type DefaultGeminiService struct {
 	apiKey     string
 	modelName  string
+	baseURL    string
 	httpClient *http.Client
 }
 
 func NewGeminiService(apiKey, modelName string, timeoutSecs int) GeminiService {
-	if modelName == "" {
-		modelName = "gemini-3.8-flash"
+	return NewGeminiServiceWithBaseURL(apiKey, modelName, timeoutSecs, defaultGeminiBaseURL)
+}
+
+func NewGeminiServiceWithBaseURL(apiKey, modelName string, timeoutSecs int, baseURL string) GeminiService {
+	trimmedModel := strings.TrimSpace(modelName)
+	if trimmedModel == "" {
+		trimmedModel = "gemini-2.5-flash"
 	}
 	if timeoutSecs <= 0 {
 		timeoutSecs = 30
 	}
+	trimmedBaseURL := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if trimmedBaseURL == "" {
+		trimmedBaseURL = defaultGeminiBaseURL
+	}
 	return &DefaultGeminiService{
 		apiKey:    strings.TrimSpace(apiKey),
-		modelName: modelName,
+		modelName: trimmedModel,
+		baseURL:   trimmedBaseURL,
 		httpClient: &http.Client{
 			Timeout: time.Duration(timeoutSecs) * time.Second,
 		},
@@ -73,8 +87,8 @@ func (s *DefaultGeminiService) GenerateRAGCompletion(ctx context.Context, userQu
 		return nil, fmt.Errorf("failed to encode gemini request json: %w", err)
 	}
 
-	endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s",
-		url.PathEscape(s.modelName), url.QueryEscape(s.apiKey))
+	endpoint := fmt.Sprintf("%s/v1beta/models/%s:generateContent?key=%s",
+		s.baseURL, url.PathEscape(s.modelName), url.QueryEscape(s.apiKey))
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewBuffer(jsonBytes))
 	if err != nil {
@@ -89,7 +103,12 @@ func (s *DefaultGeminiService) GenerateRAGCompletion(ctx context.Context, userQu
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("gemini api returned status code %d", resp.StatusCode)
+		errSnippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		detail := strings.TrimSpace(string(errSnippet))
+		if detail != "" {
+			return nil, fmt.Errorf("gemini api returned status %d (%s): %s", resp.StatusCode, s.modelName, detail)
+		}
+		return nil, fmt.Errorf("gemini api returned status code %d (%s)", resp.StatusCode, s.modelName)
 	}
 
 	var rawRes struct {
@@ -110,7 +129,13 @@ func (s *DefaultGeminiService) GenerateRAGCompletion(ctx context.Context, userQu
 		return nil, errors.New("empty text response candidate from gemini api")
 	}
 
-	replyText := strings.TrimSpace(rawRes.Candidates[0].Content.Parts[0].Text)
+	var replyParts []string
+	for _, part := range rawRes.Candidates[0].Content.Parts {
+		if trimmed := strings.TrimSpace(part.Text); trimmed != "" {
+			replyParts = append(replyParts, trimmed)
+		}
+	}
+	replyText := strings.Join(replyParts, "\n")
 	if replyText == "" {
 		return nil, errors.New("blank text returned by gemini api")
 	}
@@ -131,7 +156,7 @@ func (s *DefaultGeminiService) buildRAGPrompt(userQuery string, ragCtx models.RA
 
 	return fmt.Sprintf(`SYSTEM INSTRUCTIONS:
 You are the PERFORMX AI Personal Growth & Performance Coach.
-Your task is to analyze the user's real-time productivity records retrieved from PostgreSQL and answer their query with concise, actionable, and personalized coaching advice.
+Your task is to analyze the user's real-time productivity records retrieved from MongoDB and answer their query with concise, actionable, and personalized coaching advice.
 
 STRICT SAFETY & DATA GROUNDING RULES:
 1. Never invent or fabricate user statistics, goals, or activities.

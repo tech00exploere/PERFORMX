@@ -23,8 +23,8 @@ type AIAgentQueryResponse struct {
 
 // RAGUserContext aggregates active user productivity state
 type RAGUserContext struct {
-	UserID               uint      `json:"user_id"`
-	Date                 string    `json:"date"`
+	UserID               string  `json:"user_id"`
+	Date                 string  `json:"date"`
 	ActiveGoalsCount     int       `json:"active_goals_count"`
 	CompletedGoalsCount  int       `json:"completed_goals_count"`
 	TotalFocusHours      float64   `json:"total_focus_hours"`

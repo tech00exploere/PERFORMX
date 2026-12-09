@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
 import '../models/ai_message.dart';
@@ -23,7 +24,8 @@ class AIAgentRepository {
 
         if (response.statusCode == 200 && response.data != null) {
           final data = response.data as Map<String, dynamic>;
-          final reply = data['reply']?.toString() ?? 'Growth recommendation ready.';
+          final reply =
+              data['reply']?.toString() ?? 'Growth recommendation ready.';
           final sources = (data['context_sources'] as List?)
                   ?.map((e) => e.toString())
                   .toList() ??
@@ -46,11 +48,21 @@ class AIAgentRepository {
           );
         }
       } catch (e) {
-        // Fallback to local RAG logic
+        if (kDebugMode) {
+          debugPrint('AI Coach backend query failed: $e');
+        }
+        return _generateLocalRAGResponse(
+          query,
+          notice:
+              'Cannot reach PERFORMX backend at ${ApiEndpoints.baseUrl} — using offline coaching rules.',
+        );
       }
     }
 
-    return _generateLocalRAGResponse(query);
+    return _generateLocalRAGResponse(
+      query,
+      notice: 'Sign in to enable Live Gemini RAG with your synced progress.',
+    );
   }
 
   Future<Map<String, dynamic>?> fetchRAGContextSummary() async {
@@ -66,13 +78,18 @@ class AIAgentRepository {
           return response.data as Map<String, dynamic>;
         }
       } catch (e) {
-        // Fallback
+        if (kDebugMode) {
+          debugPrint('AI Coach context summary fetch failed: $e');
+        }
       }
     }
     return null;
   }
 
-  AIMessage _generateLocalRAGResponse(String query) {
+  AIMessage _generateLocalRAGResponse(
+    String query, {
+    String notice = 'Using basic coaching suggestions (Offline Mode).',
+  }) {
     final q = query.toLowerCase();
     List<String> sources = ['Active Goals', 'Focus Analytics', 'Track Consistency'];
 
@@ -88,7 +105,7 @@ class AIAgentRepository {
         ],
         isFallback: true,
         provider: 'offline_fallback',
-        notice: 'Using basic coaching suggestions (Offline Mode).',
+        notice: notice,
       );
     }
 
@@ -104,7 +121,7 @@ class AIAgentRepository {
         ],
         isFallback: true,
         provider: 'offline_fallback',
-        notice: 'Using basic coaching suggestions (Offline Mode).',
+        notice: notice,
       );
     }
 
@@ -120,7 +137,7 @@ class AIAgentRepository {
         ],
         isFallback: true,
         provider: 'offline_fallback',
-        notice: 'Using basic coaching suggestions (Offline Mode).',
+        notice: notice,
       );
     }
 
@@ -135,7 +152,7 @@ class AIAgentRepository {
       ],
       isFallback: true,
       provider: 'offline_fallback',
-      notice: 'Using basic coaching suggestions (Offline Mode).',
+      notice: notice,
     );
   }
 }

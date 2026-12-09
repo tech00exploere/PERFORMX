@@ -28,7 +28,7 @@ type Config struct {
 }
 
 func loadDotEnvFile() {
-	paths := []string{".env", "../.env", "backend/.env"}
+	paths := []string{".env", "backend/.env"}
 	for _, p := range paths {
 		data, err := os.ReadFile(p)
 		if err != nil {
@@ -40,13 +40,17 @@ func loadDotEnvFile() {
 			if line == "" || strings.HasPrefix(line, "#") {
 				continue
 			}
-			parts := strings.SplitN(line, "=", 2)
-			if len(parts) == 2 {
-				key := strings.TrimSpace(parts[0])
-				val := strings.TrimSpace(parts[1])
-				if _, exists := os.LookupEnv(key); !exists {
-					os.Setenv(key, val)
-				}
+			key, val, ok := strings.Cut(line, "=")
+			if !ok {
+				continue
+			}
+			key = strings.TrimSpace(key)
+			val = strings.Trim(strings.TrimSpace(val), `"'`)
+			if key == "" {
+				continue
+			}
+			if _, exists := os.LookupEnv(key); !exists {
+				_ = os.Setenv(key, val)
 			}
 		}
 		break
@@ -89,7 +93,7 @@ func LoadConfig() (*Config, error) {
 		RedisHost:              getEnv("REDIS_HOST", "localhost"),
 		RedisPort:              getEnv("REDIS_PORT", "6379"),
 		GeminiAPIKey:           getEnv("GEMINI_API_KEY", ""),
-		GeminiModel:            getEnv("GEMINI_MODEL", "gemini-3.8-flash"),
+		GeminiModel:            getEnv("GEMINI_MODEL", "gemini-2.5-flash"),
 		GeminiTimeoutSecs:      30,
 		GoogleProjectID:        getEnv("GOOGLE_PROJECT_ID", "758111098264"),
 		GoogleProjectName:      getEnv("GOOGLE_PROJECT_NAME", "performx"),

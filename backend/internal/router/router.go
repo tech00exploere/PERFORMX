@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"performax/backend/internal/config"
@@ -27,7 +28,7 @@ func SetupRouter(cfg *config.Config, db *mongo.Database) *gin.Engine {
 		origin := c.GetHeader("Origin")
 		if origin != "" {
 			c.Writer.Header().Add("Vary", "Origin")
-			if _, allowed := allowedOrigins[origin]; allowed {
+			if isOriginAllowed(origin, allowedOrigins) {
 				c.Writer.Header().Set("Access-Control-Allow-Origin", origin)
 				c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
 				c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With")
@@ -144,4 +145,33 @@ func SetupRouter(cfg *config.Config, db *mongo.Database) *gin.Engine {
 	}
 
 	return r
+}
+
+func isOriginAllowed(origin string, allowedOrigins map[string]struct{}) bool {
+	if _, exact := allowedOrigins[origin]; exact {
+		return true
+	}
+	for pattern := range allowedOrigins {
+		prefix, hasWildcardPort := strings.CutSuffix(pattern, ":*")
+		if !hasWildcardPort {
+			continue
+		}
+		if !strings.HasPrefix(origin, prefix+":") {
+			continue
+		}
+		portPart := origin[len(prefix)+1:]
+		if portPart != "" && isDigitsOnly(portPart) {
+			return true
+		}
+	}
+	return false
+}
+
+func isDigitsOnly(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return len(s) > 0
 }

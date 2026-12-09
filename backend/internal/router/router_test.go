@@ -14,7 +14,7 @@ import (
 func testRouterConfig() *config.Config {
 	return &config.Config{
 		JWTSecret:          strings.Repeat("k", config.MinJWTSecretLength),
-		CORSAllowedOrigins: []string{"http://localhost:3000", "https://performx.app"},
+		CORSAllowedOrigins: []string{"http://localhost:3000", "http://127.0.0.1:*", "https://performx.app"},
 	}
 }
 
@@ -69,6 +69,24 @@ func TestCORS_AllowlistAndNoOrigin(t *testing.T) {
 		}
 		if got := w.Header().Get("Access-Control-Allow-Credentials"); got != "" {
 			t.Fatalf("expected empty Access-Control-Allow-Credentials, got %q", got)
+		}
+	})
+
+	t.Run("allows wildcard dev port pattern without allowing spoofed host", func(t *testing.T) {
+		okReq := httptest.NewRequest(http.MethodOptions, "/api/v1/auth/login", nil)
+		okReq.Header.Set("Origin", "http://127.0.0.1:54321")
+		okW := httptest.NewRecorder()
+		r.ServeHTTP(okW, okReq)
+		if okW.Code != http.StatusNoContent || okW.Header().Get("Access-Control-Allow-Origin") != "http://127.0.0.1:54321" {
+			t.Fatalf("expected wildcard port allowed, got status=%d origin=%q", okW.Code, okW.Header().Get("Access-Control-Allow-Origin"))
+		}
+
+		badReq := httptest.NewRequest(http.MethodOptions, "/api/v1/auth/login", nil)
+		badReq.Header.Set("Origin", "http://127.0.0.1.evil.com:54321")
+		badW := httptest.NewRecorder()
+		r.ServeHTTP(badW, badReq)
+		if badW.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for spoofed host, got %d", badW.Code)
 		}
 	})
 

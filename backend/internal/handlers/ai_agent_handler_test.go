@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"performax/backend/internal/middleware"
 	"performax/backend/internal/models"
+	mongorepo "performax/backend/internal/repositories/mongodb"
 	"performax/backend/internal/services"
 
 	"github.com/gin-gonic/gin"
@@ -109,5 +111,85 @@ func TestAIAgentGeminiMockCompletion(t *testing.T) {
 
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("Expected 503 when repos are nil, got %d", w.Code)
+	}
+}
+
+func TestAIAgentHandler_IntegrationMongoDBRAGWorkflow(t *testing.T) {
+	db := openTestMongoDB(t)
+	cfg := testHandlerConfig()
+	userRepo := mongorepo.NewUserRepository(db)
+	goalRepo := mongorepo.NewGoalRepository(db)
+	focusRepo := mongorepo.NewFocusRepository(db)
+	trackRepo := mongorepo.NewTrackRepository(db)
+
+	mockService := &mockGeminiService{
+		result: &services.GeminiResult{
+			Text:     "Live Gemini RAG insight grounded in your 1 active goal and 45m focus.",
+			Model:    "gemini-2.5-flash",
+			Fallback: false,
+			Notice:   "Live AI response generated via Google Gemini",
+		},
+	}
+
+	user := models.User{Name: "AI Tester", Email: "ai_tester@example.com"}
+	if err := userRepo.CreateUser(context.Background(), &user); err != nil {
+		t.Fatalf("failed to create user: %v", err)
+	}
+	if err := goalRepo.CreateGoal(context.Background(), &models.Goal{
+		UserID:     user.ID,
+		Title:      "Finish AI Integration",
+		TotalUnits: 3,
+		Timeframe:  "weekly",
+	}); err != nil {
+		t.Fatalf("failed to seed goal: %v", err)
+	}
+	if err := focusRepo.CreateSession(context.Background(), &models.FocusSession{
+		UserID:          user.ID,
+		TagOrGoal:       "RAG Debug",
+		DurationMinutes: 45,
+		Type:            "Deep Work",
+		CompletedAt:     time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("failed to seed focus session: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	handler := NewAIAgentHandlerWithService(cfg, goalRepo, focusRepo, trackRepo, mockService)
+	protected := r.Group("/api/v1/ai")
+	protected.Use(middleware.AuthMiddleware(cfg))
+	protected.GET("/context", handler.GetRAGContext)
+	protected.POST("/agent", handler.QueryAgent)
+
+	token := testTokenForUser(t, cfg.JWTSecret, user.ID)
+
+	ctxRes := performJSONRequest(r, http.MethodGet, "/api/v1/ai/context?tz_offset_minutes=330", token, nil)
+	if ctxRes.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /ai/context, got %d (%s)", ctxRes.Code, ctxRes.Body.String())
+	}
+	var ctxBody struct {
+		Context models.RAGUserContext `json:"context"`
+		Sources []string              `json:"sources"`
+	}
+	if err := json.Unmarshal(ctxRes.Body.Bytes(), &ctxBody); err != nil {
+		t.Fatalf("failed to decode /ai/context: %v", err)
+	}
+	if ctxBody.Context.UserID != user.ID.Hex() || ctxBody.Context.ActiveGoalsCount != 1 || ctxBody.Context.FocusMinutesToday != 45 {
+		t.Fatalf("unexpected RAGUserContext: %+v", ctxBody.Context)
+	}
+
+	agentRes := performJSONRequest(r, http.MethodPost, "/api/v1/ai/agent?tz_offset_minutes=330", token, map[string]string{
+		"query":         "What should I work on next?",
+		"user_timezone": "India Standard Time",
+	})
+	if agentRes.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /ai/agent, got %d (%s)", agentRes.Code, agentRes.Body.String())
+	}
+	var agentBody models.AIAgentQueryResponse
+	if err := json.Unmarshal(agentRes.Body.Bytes(), &agentBody); err != nil {
+		t.Fatalf("failed to decode /ai/agent: %v", err)
+	}
+	if agentBody.IsFallback || agentBody.Provider != "gemini-2.5-flash" || agentBody.ContextSummary.ActiveGoalsCount != 1 {
+		t.Fatalf("unexpected AIAgentQueryResponse: %+v", agentBody)
 	}
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/adaptive_box_holder.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../models/ai_message.dart';
 import '../providers/ai_agent_provider.dart';
 
@@ -25,9 +26,10 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   }
 
   void _sendMessage(String text) {
-    if (text.trim().isEmpty) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || ref.read(aiAgentProvider).isLoading) return;
     _inputController.clear();
-    ref.read(aiAgentProvider.notifier).sendQuery(text);
+    ref.read(aiAgentProvider.notifier).sendQuery(trimmed);
     _scrollToBottom();
   }
 
@@ -46,9 +48,39 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(aiAgentProvider);
-    final lastAgentMsg = state.messages.reversed
-        .firstWhere((m) => !m.isUser, orElse: () => state.messages.first);
-    final isFallback = lastAgentMsg.isFallback;
+    final authState = ref.watch(authProvider);
+    final agentMessages = state.messages.where((m) => !m.isUser);
+    final lastAgentMsg = agentMessages.isNotEmpty ? agentMessages.last : null;
+
+    late final String bannerText;
+    late final String statusBadge;
+    late final Color statusColor;
+    if (!authState.isAuthenticated) {
+      bannerText =
+          'Sign in to connect Live Gemini RAG with your synced MongoDB metrics';
+      statusBadge = 'AUTH NEEDED';
+      statusColor = AppColors.warning;
+    } else if (lastAgentMsg != null && lastAgentMsg.isFallback) {
+      bannerText = lastAgentMsg.notice.isNotEmpty
+          ? lastAgentMsg.notice
+          : 'Fallback active: using rule-based coaching';
+      statusBadge = 'OFFLINE';
+      statusColor = AppColors.warning;
+    } else if (state.isBackendRagReady == false) {
+      bannerText = 'Cannot reach backend RAG service — offline rules active';
+      statusBadge = 'OFFLINE';
+      statusColor = AppColors.warning;
+    } else if (state.isBackendRagReady == true ||
+        (lastAgentMsg != null && !lastAgentMsg.isFallback)) {
+      bannerText =
+          'RAG Active: Live Gemini LLM synced with Goals, Focus & Track logs';
+      statusBadge = 'LIVE RAG';
+      statusColor = AppColors.success;
+    } else {
+      bannerText = 'Checking backend RAG & MongoDB context...';
+      statusBadge = 'SYNCING';
+      statusColor = AppColors.goalsCyan;
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -85,15 +117,15 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
               children: [
                 Icon(
                   Icons.psychology_outlined,
-                  color: isFallback ? AppColors.warning : AppColors.goalsCyan,
+                  color: statusBadge == 'LIVE RAG'
+                      ? AppColors.goalsCyan
+                      : statusColor,
                   size: 18,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    isFallback
-                        ? 'Offline Context: Basic coaching rules active'
-                        : 'RAG Active: Live Gemini LLM synced with Goals, Focus & Track logs',
+                    bannerText,
                     style: const TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 11,
@@ -104,12 +136,11 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
                 AdaptiveBoxHolder(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  color: (isFallback ? AppColors.warning : AppColors.success)
-                      .withValues(alpha: 0.15),
+                  color: statusColor.withValues(alpha: 0.15),
                   child: Text(
-                    isFallback ? 'OFFLINE' : 'LIVE RAG',
+                    statusBadge,
                     style: TextStyle(
-                      color: isFallback ? AppColors.warning : AppColors.success,
+                      color: statusColor,
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
                     ),
@@ -234,15 +265,19 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
                           vertical: 12,
                         ),
                       ),
-                      onSubmitted: _sendMessage,
+                      onSubmitted: state.isLoading ? null : _sendMessage,
                     ),
                   ),
                   const SizedBox(width: 8),
                   AdaptiveBoxHolder(
                     width: 44,
                     height: 44,
-                    color: AppColors.primary,
-                    onTap: () => _sendMessage(_inputController.text),
+                    color: state.isLoading
+                        ? AppColors.primary.withValues(alpha: 0.45)
+                        : AppColors.primary,
+                    onTap: state.isLoading
+                        ? null
+                        : () => _sendMessage(_inputController.text),
                     child: const Center(
                       child: Icon(
                         Icons.send_rounded,
@@ -336,6 +371,17 @@ class _ChatMessageBubble extends StatelessWidget {
                           ),
                         );
                       }).toList(),
+                    ),
+                  ],
+                  if (!message.isUser && message.notice.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      '${message.provider}: ${message.notice}',
+                      style: const TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 10,
+                        fontStyle: FontStyle.italic,
+                      ),
                     ),
                   ],
                 ],

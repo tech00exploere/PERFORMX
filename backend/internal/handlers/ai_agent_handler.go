@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"strconv"
@@ -103,6 +104,8 @@ func (h *AIAgentHandler) QueryAgent(c *gin.Context) {
 			provider = res.Model
 			notice = res.Notice
 			suggestions = []string{"How to boost my streak?", "Analyze my focus hours", "What goals should I prioritize?"}
+		} else if gemErr != nil {
+			log.Printf("Gemini generation unavailable, falling back to server RAG rules: %v", gemErr)
 		}
 	}
 
@@ -181,7 +184,8 @@ func (h *AIAgentHandler) retrieveRAGContext(ctx context.Context, userID bson.Obj
 	todayStr := nowLocal.Format("2006-01-02")
 
 	rag := models.RAGUserContext{
-		Date: todayStr,
+		UserID: userID.Hex(),
+		Date:   todayStr,
 	}
 	sources := make([]string, 0)
 

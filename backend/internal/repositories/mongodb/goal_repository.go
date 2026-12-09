@@ -75,6 +75,9 @@ func (r *goalRepository) IncrementGoalProgress(ctx context.Context, goalID, user
 	if newUnits < 0 {
 		newUnits = 0
 	}
+	if goal.TotalUnits > 0 && newUnits > goal.TotalUnits {
+		newUnits = goal.TotalUnits
+	}
 	isCompleted := newUnits >= goal.TotalUnits
 
 	update := bson.M{

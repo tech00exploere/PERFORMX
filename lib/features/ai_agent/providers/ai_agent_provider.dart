@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../models/ai_message.dart';
 import '../repositories/ai_agent_repository.dart';
 
@@ -10,12 +13,16 @@ final aiAgentRepositoryProvider = Provider<AIAgentRepository>((ref) {
 
 class AIAgentState {
   final bool isLoading;
+  final bool? isBackendRagReady;
+  final Map<String, dynamic>? ragContext;
   final List<AIMessage> messages;
   final List<String> activeSuggestions;
   final String? errorMessage;
 
-  AIAgentState({
+  const AIAgentState({
     this.isLoading = false,
+    this.isBackendRagReady,
+    this.ragContext,
     this.messages = const [],
     this.activeSuggestions = const [
       'How to boost my streak?',
@@ -27,15 +34,22 @@ class AIAgentState {
 
   AIAgentState copyWith({
     bool? isLoading,
+    bool? isBackendRagReady,
+    Map<String, dynamic>? ragContext,
+    bool clearContext = false,
     List<AIMessage>? messages,
     List<String>? activeSuggestions,
     String? errorMessage,
+    bool clearError = false,
   }) {
     return AIAgentState(
       isLoading: isLoading ?? this.isLoading,
+      isBackendRagReady:
+          clearContext ? null : (isBackendRagReady ?? this.isBackendRagReady),
+      ragContext: clearContext ? null : (ragContext ?? this.ragContext),
       messages: messages ?? this.messages,
       activeSuggestions: activeSuggestions ?? this.activeSuggestions,
-      errorMessage: errorMessage,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
 }
@@ -46,18 +60,40 @@ class AIAgentNotifier extends Notifier<AIAgentState> {
   @override
   AIAgentState build() {
     _repository = ref.watch(aiAgentRepositoryProvider);
-    return AIAgentState(
-      messages: const [],
+    final isAuthenticated = ref.watch(
+      authProvider.select((s) => s.isAuthenticated),
     );
+    if (isAuthenticated) {
+      Future.microtask(loadContextStatus);
+      return const AIAgentState();
+    }
+    return const AIAgentState(isBackendRagReady: false);
+  }
+
+  Future<void> loadContextStatus() async {
+    final summary = await _repository.fetchRAGContextSummary();
+    if (summary != null) {
+      final ctx = summary['context'];
+      state = state.copyWith(
+        isBackendRagReady: true,
+        ragContext: ctx is Map<String, dynamic> ? ctx : null,
+      );
+    } else {
+      state = state.copyWith(
+        isBackendRagReady: false,
+        ragContext: null,
+      );
+    }
   }
 
   Future<void> sendQuery(String query) async {
     final trimmed = query.trim();
-    if (trimmed.isEmpty) return;
+    if (trimmed.isEmpty || state.isLoading) return;
 
     final userMsg = AIMessage.user(trimmed);
     state = state.copyWith(
       isLoading: true,
+      clearError: true,
       messages: [...state.messages, userMsg],
     );
 
@@ -65,6 +101,8 @@ class AIAgentNotifier extends Notifier<AIAgentState> {
       final responseMsg = await _repository.queryAgent(trimmed);
       state = state.copyWith(
         isLoading: false,
+        isBackendRagReady:
+            responseMsg.provider != 'offline_fallback' ? true : false,
         messages: [...state.messages, responseMsg],
         activeSuggestions: responseMsg.suggestions.isNotEmpty
             ? responseMsg.suggestions
@@ -72,17 +110,24 @@ class AIAgentNotifier extends Notifier<AIAgentState> {
       );
     } catch (e) {
       final errorMsg = AIMessage.agent(
-        reply: '⚠️ Sorry, I encountered an issue retrieving growth advice. Please try again.',
+        reply:
+            '⚠️ Sorry, I encountered an issue retrieving growth advice. Please try again.',
+        isFallback: true,
+        provider: 'offline_fallback',
       );
       state = state.copyWith(
         isLoading: false,
+        errorMessage: e.toString(),
         messages: [...state.messages, errorMsg],
       );
     }
   }
 
   void clearConversation() {
-    state = AIAgentState(messages: const []);
+    state = AIAgentState(
+      isBackendRagReady: state.isBackendRagReady,
+      ragContext: state.ragContext,
+    );
   }
 }
 

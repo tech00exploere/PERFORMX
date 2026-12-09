@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"net/mail"
 	"strings"
 	"time"
 
@@ -61,6 +62,12 @@ func (h *AuthHandler) Signup(c *gin.Context) {
 		return
 	}
 
+	email := strings.TrimSpace(strings.ToLower(req.Email))
+	if !isValidEmailAddress(email) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Please enter a valid email address"})
+		return
+	}
+
 	if len([]byte(req.Password)) > 72 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Password must not exceed 72 bytes"})
 		return
@@ -80,7 +87,7 @@ func (h *AuthHandler) Signup(c *gin.Context) {
 	pwdStr := string(hashedPassword)
 	user := models.User{
 		Name:     name,
-		Email:    strings.TrimSpace(strings.ToLower(req.Email)),
+		Email:    email,
 		Password: &pwdStr,
 	}
 
@@ -118,6 +125,10 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 
 	email := strings.TrimSpace(strings.ToLower(req.Email))
+	if !isValidEmailAddress(email) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Please enter a valid email address"})
+		return
+	}
 
 	user, err := h.userRepo.FindByEmail(c.Request.Context(), email)
 	if err != nil {
@@ -254,4 +265,20 @@ func (h *AuthHandler) generateToken(userID bson.ObjectID) (string, error) {
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	return token.SignedString([]byte(h.cfg.JWTSecret))
+}
+
+func isValidEmailAddress(email string) bool {
+	if email == "" || strings.ContainsAny(email, " \t\r\n") {
+		return false
+	}
+	parsed, err := mail.ParseAddress(email)
+	if err != nil || parsed == nil || parsed.Address != email {
+		return false
+	}
+	atIdx := strings.LastIndex(email, "@")
+	if atIdx <= 0 || atIdx >= len(email)-1 {
+		return false
+	}
+	domain := email[atIdx+1:]
+	return strings.Contains(domain, ".") && !strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".")
 }
