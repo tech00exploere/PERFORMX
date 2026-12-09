@@ -10,24 +10,17 @@ import (
 const MinJWTSecretLength = 32
 
 type Config struct {
-	Port               string
-	DBHost             string
-	DBPort             string
-	DBUser             string
-	DBPassword         string
-	DBName             string
-	DBSSLMode          string
-	DBConnectTimeout   int
-	MongoDBURI         string
-	MongoDBName        string
-	MongoTimeoutSecs   int
-	JWTSecret          string
-	CORSAllowedOrigins []string
-	RedisHost          string
-	RedisPort          string
-	GeminiAPIKey       string
-	GeminiModel        string
-	GeminiTimeoutSecs  int
+	Port                   string
+	MongoDBURI             string
+	MongoDBName            string
+	MongoTimeoutSecs       int
+	JWTSecret              string
+	CORSAllowedOrigins     []string
+	RedisHost              string
+	RedisPort              string
+	GeminiAPIKey           string
+	GeminiModel            string
+	GeminiTimeoutSecs      int
 	GoogleProjectID        string
 	GoogleProjectName      string
 	GoogleWebClientID      string
@@ -80,22 +73,6 @@ func LoadConfig() (*Config, error) {
 		mongoTimeoutSecs = parsed
 	}
 
-	dbSSLMode := strings.TrimSpace(getEnv("DB_SSLMODE", "require"))
-	switch dbSSLMode {
-	case "disable", "allow", "prefer", "require", "verify-ca", "verify-full":
-	default:
-		return nil, fmt.Errorf("invalid DB_SSLMODE %q", dbSSLMode)
-	}
-
-	connectTimeout := 5
-	if rawTimeout := strings.TrimSpace(os.Getenv("DB_CONNECT_TIMEOUT")); rawTimeout != "" {
-		parsed, err := strconv.Atoi(rawTimeout)
-		if err != nil || parsed <= 0 {
-			return nil, fmt.Errorf("DB_CONNECT_TIMEOUT must be a positive integer, got %q", rawTimeout)
-		}
-		connectTimeout = parsed
-	}
-
 	googleWebClientID := strings.TrimSpace(getEnv("GOOGLE_WEB_CLIENT_ID", ""))
 	googleAllowedClientIDs := mergeUniqueStrings(
 		parseCSV(os.Getenv("GOOGLE_ALLOWED_CLIENT_IDS")),
@@ -104,13 +81,6 @@ func LoadConfig() (*Config, error) {
 
 	return &Config{
 		Port:                   getEnv("PORT", "8080"),
-		DBHost:                 getEnv("DB_HOST", "localhost"),
-		DBPort:                 getEnv("DB_PORT", "5432"),
-		DBUser:                 getEnv("DB_USER", "postgres"),
-		DBPassword:             os.Getenv("DB_PASSWORD"),
-		DBName:                 getEnv("DB_NAME", "performax_db"),
-		DBSSLMode:              dbSSLMode,
-		DBConnectTimeout:       connectTimeout,
 		MongoDBURI:             mongoURI,
 		MongoDBName:            mongoName,
 		MongoTimeoutSecs:       mongoTimeoutSecs,

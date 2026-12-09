@@ -10,7 +10,6 @@ func TestLoadConfig_Validation(t *testing.T) {
 
 	t.Run("missing JWT_SECRET fails", func(t *testing.T) {
 		t.Setenv("JWT_SECRET", "")
-		t.Setenv("DB_PASSWORD", "secret")
 
 		if _, err := LoadConfig(); err == nil {
 			t.Fatal("expected error when JWT_SECRET is empty")
@@ -19,7 +18,6 @@ func TestLoadConfig_Validation(t *testing.T) {
 
 	t.Run("short JWT_SECRET fails", func(t *testing.T) {
 		t.Setenv("JWT_SECRET", "too-short")
-		t.Setenv("DB_PASSWORD", "secret")
 
 		if _, err := LoadConfig(); err == nil {
 			t.Fatal("expected error when JWT_SECRET is shorter than minimum")
@@ -33,7 +31,7 @@ func TestLoadConfig_Validation(t *testing.T) {
 
 		cfg, err := LoadConfig()
 		if err != nil {
-			t.Fatalf("unexpected error without DB_PASSWORD: %v", err)
+			t.Fatalf("unexpected error: %v", err)
 		}
 		if cfg.MongoDBURI != "mongodb://localhost:27017" {
 			t.Fatalf("expected default MongoDBURI, got %q", cfg.MongoDBURI)
@@ -51,34 +49,11 @@ func TestLoadConfig_Validation(t *testing.T) {
 			t.Fatal("expected error for non-positive MONGO_TIMEOUT_SECS")
 		}
 	})
-
-	t.Run("invalid DB_SSLMODE fails", func(t *testing.T) {
-		t.Setenv("JWT_SECRET", validSecret)
-		t.Setenv("DB_PASSWORD", "secret")
-		t.Setenv("DB_SSLMODE", "bogus")
-
-		if _, err := LoadConfig(); err == nil {
-			t.Fatal("expected error for invalid DB_SSLMODE")
-		}
-	})
-
-	t.Run("invalid DB_CONNECT_TIMEOUT fails", func(t *testing.T) {
-		t.Setenv("JWT_SECRET", validSecret)
-		t.Setenv("DB_PASSWORD", "secret")
-		t.Setenv("DB_CONNECT_TIMEOUT", "-1")
-
-		if _, err := LoadConfig(); err == nil {
-			t.Fatal("expected error for negative DB_CONNECT_TIMEOUT")
-		}
-	})
 }
 
 func TestLoadConfig_DefaultsAndCORS(t *testing.T) {
 	validSecret := strings.Repeat("x", MinJWTSecretLength)
 	t.Setenv("JWT_SECRET", validSecret)
-	t.Setenv("DB_PASSWORD", "strong_db_password")
-	t.Setenv("DB_SSLMODE", "")
-	t.Setenv("DB_CONNECT_TIMEOUT", "")
 	t.Setenv("CORS_ALLOWED_ORIGINS", " http://localhost:3000 , , https://app.example.com ")
 
 	cfg, err := LoadConfig()
@@ -86,12 +61,6 @@ func TestLoadConfig_DefaultsAndCORS(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if cfg.DBSSLMode != "require" {
-		t.Fatalf("expected default DBSSLMode 'require', got %q", cfg.DBSSLMode)
-	}
-	if cfg.DBConnectTimeout != 5 {
-		t.Fatalf("expected default DBConnectTimeout 5, got %d", cfg.DBConnectTimeout)
-	}
 	if len(cfg.CORSAllowedOrigins) != 2 ||
 		cfg.CORSAllowedOrigins[0] != "http://localhost:3000" ||
 		cfg.CORSAllowedOrigins[1] != "https://app.example.com" {
