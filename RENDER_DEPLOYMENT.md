@@ -4,6 +4,14 @@ This guide details how to deploy your Go REST API backend (`performx-api`) to **
 
 ---
 
+## ⚠️ Important Fix for "Docker: command not found" Build Error
+
+If Render showed `bash: line 1: Docker: command not found`:
+> **Cause:** The word `Docker` was entered into the **Build Command** field.
+> **Fix:** Leave the **Build Command** field **COMPLETELY BLANK** (or enter `exit 0`). Render uses your `Dockerfile` automatically to build the container!
+
+---
+
 ## 🛠️ Option 1: Automatic Blueprint Deployment (Recommended)
 
 1. Log in to **[Render Dashboard](https://dashboard.render.com/)**.
@@ -13,11 +21,11 @@ This guide details how to deploy your Go REST API backend (`performx-api`) to **
 5. Provide the required secrets when prompted:
    - `MONGODB_URI`: `mongodb+srv://workakgec_db_user:YOUR_PASSWORD@cluster0.0pvjmt5.mongodb.net/?retryWrites=true&w=majority`
    - `GEMINI_API_KEY`: `YOUR_GEMINI_API_KEY`
-6. Click **Apply**. Render will automatically build the Docker container and launch your backend!
+6. Click **Apply**. Render will automatically build the container and launch your backend!
 
 ---
 
-## 🛠️ Option 2: Manual Web Service Deployment
+## 🛠️ Option 2: Manual Web Service Settings
 
 1. Log in to **[Render Dashboard](https://dashboard.render.com/)**.
 2. Click **New +** -> **Web Service**.
@@ -29,6 +37,8 @@ This guide details how to deploy your Go REST API backend (`performx-api`) to **
    - **Environment:** `Docker`
    - **Dockerfile Path:** `Dockerfile`
    - **Docker Context:** `backend`
+   - **Build Command:** *(Leave BLANK — do NOT type Docker here)*
+   - **Start Command:** *(Leave BLANK)*
    - **Health Check Path:** `/health`
 5. Add the Environment Variables:
    ```env
