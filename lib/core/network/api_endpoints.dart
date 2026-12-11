@@ -2,11 +2,15 @@ import 'package:flutter/foundation.dart';
 
 class ApiEndpoints {
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
+  static const String defaultProductionUrl = 'https://performx-slcj.onrender.com/api/v1';
 
   // Base URL configurable via --dart-define=API_BASE_URL=...
   static String get baseUrl {
     if (_envBaseUrl.isNotEmpty) {
       return _envBaseUrl;
+    }
+    if (kReleaseMode) {
+      return defaultProductionUrl;
     }
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       return 'http://10.0.2.2:8080/api/v1';
