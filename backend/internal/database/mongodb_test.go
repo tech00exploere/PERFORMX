@@ -10,7 +10,6 @@ import (
 
 	"performax/backend/internal/config"
 )
-
 func TestConnectMongoDB_UnreachableReturnsError(t *testing.T) {
 	if _, err := ConnectMongoDB(nil); err == nil {
 		t.Fatal("expected error for nil config")
