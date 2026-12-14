@@ -4,18 +4,12 @@ class ApiEndpoints {
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
   static const String defaultProductionUrl = 'https://performx-slcj.onrender.com/api/v1';
 
-  // Base URL configurable via --dart-define=API_BASE_URL=...
+  // Base URL connected directly to Render Backend Server
   static String get baseUrl {
     if (_envBaseUrl.isNotEmpty) {
       return _envBaseUrl;
     }
-    if (kReleaseMode) {
-      return defaultProductionUrl;
-    }
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8080/api/v1';
-    }
-    return 'http://localhost:8080/api/v1';
+    return defaultProductionUrl;
   }
 
   // Auth

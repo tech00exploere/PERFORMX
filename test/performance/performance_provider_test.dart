@@ -4,9 +4,12 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:drift/native.dart';
 import 'package:performax/core/network/api_client.dart';
 import 'package:performax/core/services/local_storage_service.dart';
 import 'package:performax/core/theme/app_theme.dart';
+import 'package:performax/data/local/app_database.dart';
+import 'package:performax/data/repositories/performance_repository.dart';
 import 'package:performax/features/focus_timer/focus_timer_screen.dart';
 import 'package:performax/shared/models/goal.dart';
 import 'package:performax/shared/providers/performance_provider.dart';
@@ -40,10 +43,14 @@ void main() {
 
   test('PerformanceNotifier updates score, goals, focus, and daily review live',
       () async {
-    final container = ProviderContainer();
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+      ],
+    );
     addTearDown(container.dispose);
 
-    // Wait for initial async load
     await container.read(performanceProvider.notifier).refresh();
     final initial = container.read(performanceProvider);
     final initialGoalCount = initial.goals.length;
@@ -62,9 +69,13 @@ void main() {
           ),
         );
 
+    final afterAdd = container.read(performanceProvider);
+    final createdGoal =
+        afterAdd.goals.firstWhere((g) => g.title == 'Master Integration Tests');
+
     await container
         .read(performanceProvider.notifier)
-        .incrementGoalProgress('local_g1');
+        .incrementGoalProgress(createdGoal.id);
 
     await container.read(performanceProvider.notifier).logFocusSession(
           tagOrGoal: 'Master Integration Tests',
@@ -82,8 +93,12 @@ void main() {
     final updated = container.read(performanceProvider);
     expect(updated.goals.length, equals(initialGoalCount + 1));
     expect(
-      updated.goals.firstWhere((g) => g.id == 'local_g1').isCompleted,
+      updated.goals.firstWhere((g) => g.id == createdGoal.id).isCompleted,
       isTrue,
+    );
+    expect(
+      updated.goals.firstWhere((g) => g.id == createdGoal.id).timeframe,
+      equals(GoalTimeframe.weekly),
     );
     expect(
       updated.todayScore.focusMinutesToday,

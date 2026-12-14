@@ -8,79 +8,76 @@ class AIAgentRepository {
 
   AIAgentRepository(this._apiClient);
 
-  Future<AIMessage> queryAgent(String query) async {
-    if (_apiClient.hasAuthToken) {
-      try {
-        final response = await _apiClient.dio.post(
-          ApiEndpoints.aiAgent,
-          queryParameters: {
-            'tz_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
-          },
-          data: {
-            'query': query,
-            'user_timezone': DateTime.now().timeZoneName,
-          },
-        );
+  Future<AIMessage> queryAgent(
+    String query, {
+    Map<String, dynamic>? snapshot,
+  }) async {
+    try {
+      final response = await _apiClient.dio.post(
+        ApiEndpoints.aiAgent,
+        queryParameters: {
+          'tz_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
+        },
+        data: {
+          'query': query,
+          'user_timezone': DateTime.now().timeZoneName,
+          if (snapshot != null) 'snapshot': snapshot,
+        },
+      );
 
-        if (response.statusCode == 200 && response.data != null) {
-          final data = response.data as Map<String, dynamic>;
-          final reply =
-              data['reply']?.toString() ?? 'Growth recommendation ready.';
-          final sources = (data['context_sources'] as List?)
-                  ?.map((e) => e.toString())
-                  .toList() ??
-              [];
-          final suggestions = (data['suggestions'] as List?)
-                  ?.map((e) => e.toString())
-                  .toList() ??
-              [];
-          final isFallback = data['is_fallback'] == true;
-          final provider = data['provider']?.toString() ?? 'gemini';
-          final notice = data['notice']?.toString() ?? '';
+      if (response.statusCode == 200 && response.data != null) {
+        final data = response.data as Map<String, dynamic>;
+        final reply =
+            data['reply']?.toString() ?? 'Growth recommendation ready.';
+        final sources = (data['context_sources'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            [];
+        final suggestions = (data['suggestions'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            [];
+        final isFallback = data['is_fallback'] == true;
+        final provider = data['provider']?.toString() ?? 'performx-local-engine';
+        final notice = data['notice']?.toString() ?? '';
 
-          return AIMessage.agent(
-            reply: reply,
-            contextSources: sources,
-            suggestions: suggestions,
-            isFallback: isFallback,
-            provider: provider,
-            notice: notice,
-          );
-        }
-      } catch (e) {
-        if (kDebugMode) {
-          debugPrint('AI Coach backend query failed: $e');
-        }
-        return _generateLocalRAGResponse(
-          query,
-          notice:
-              'Cannot reach PERFORMX backend at ${ApiEndpoints.baseUrl} — using offline coaching rules.',
+        return AIMessage.agent(
+          reply: reply,
+          contextSources: sources,
+          suggestions: suggestions,
+          isFallback: isFallback,
+          provider: provider,
+          notice: notice,
         );
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('AI Coach backend query failed: $e');
       }
     }
 
     return _generateLocalRAGResponse(
       query,
-      notice: 'Sign in to enable Live Gemini RAG with your synced progress.',
+      snapshot: snapshot,
+      notice:
+          'Using on-device coaching rules (backend at ${ApiEndpoints.baseUrl} unreachable).',
     );
   }
 
   Future<Map<String, dynamic>?> fetchRAGContextSummary() async {
-    if (_apiClient.hasAuthToken) {
-      try {
-        final response = await _apiClient.dio.get(
-          ApiEndpoints.aiContext,
-          queryParameters: {
-            'tz_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
-          },
-        );
-        if (response.statusCode == 200 && response.data != null) {
-          return response.data as Map<String, dynamic>;
-        }
-      } catch (e) {
-        if (kDebugMode) {
-          debugPrint('AI Coach context summary fetch failed: $e');
-        }
+    try {
+      final response = await _apiClient.dio.get(
+        ApiEndpoints.aiContext,
+        queryParameters: {
+          'tz_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
+        },
+      );
+      if (response.statusCode == 200 && response.data != null) {
+        return response.data as Map<String, dynamic>;
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('AI Coach context summary fetch failed: $e');
       }
     }
     return null;
@@ -88,15 +85,20 @@ class AIAgentRepository {
 
   AIMessage _generateLocalRAGResponse(
     String query, {
-    String notice = 'Using basic coaching suggestions (Offline Mode).',
+    Map<String, dynamic>? snapshot,
+    String notice = 'Using on-device coaching rules (Offline Mode).',
   }) {
     final q = query.toLowerCase();
-    List<String> sources = ['Active Goals', 'Focus Analytics', 'Track Consistency'];
+    final sources = ['Active Goals', 'Focus Analytics', 'Track Consistency'];
+    final focusMins = (snapshot?['focusMinutesToday'] as num?)?.toInt() ?? 0;
+    final streak = (snapshot?['currentStreakDays'] as num?)?.toInt() ?? 0;
+    final completedGoals = (snapshot?['completedGoals'] as num?)?.toInt() ?? 0;
+    final totalGoals = (snapshot?['totalGoals'] as num?)?.toInt() ?? 0;
 
     if (q.contains('streak') || q.contains('consistency')) {
       return AIMessage.agent(
         reply:
-            '🔥 **Consistency & Streak Growth Plan**:\nMaintaining an uninterrupted streak is the fastest path to long-term habit formation.\n\n📌 **Actionable Advice**:\n- Complete today\'s pending track activities before 8:00 PM.\n- If pressed for time, log even 10 minutes of focus to protect your streak.\n- Complete your evening reflection review.',
+            'Consistency & Streak Plan ($streak-day streak):\nMaintaining an uninterrupted streak is the fastest path to long-term habit formation.\n\n- Complete today\'s pending activities before evening.\n- Even 10 minutes of focus protects your streak.\n- Log your daily reflection before wrapping up.',
         contextSources: sources,
         suggestions: [
           'How can I improve my focus time?',
@@ -112,7 +114,7 @@ class AIAgentRepository {
     if (q.contains('focus') || q.contains('time') || q.contains('hours')) {
       return AIMessage.agent(
         reply:
-            '⏱️ **Focus Optimization Strategy**:\nTo maximize your daily output:\n\n1. **Deep Work**: Block two 45-minute focus intervals with zero notifications.\n2. **Tag Alignment**: Match your focus timer tag directly with your primary goal.\n3. **Recovery**: Rest 5-10 minutes between focus sessions.',
+            'Focus Optimization (${focusMins}m logged today):\nTo maximize your daily output:\n\n1. Deep Work: Block two 45-minute focus intervals with zero notifications.\n2. Tag Alignment: Match your focus timer tag directly with your primary goal.\n3. Recovery: Rest 5-10 minutes between focus sessions.',
         contextSources: sources,
         suggestions: [
           'How to increase my streak?',
@@ -128,7 +130,7 @@ class AIAgentRepository {
     if (q.contains('goal') || q.contains('target') || q.contains('priority')) {
       return AIMessage.agent(
         reply:
-            '🎯 **Goal Execution & Prioritization**:\nBreak large objectives into immediate daily actions.\n\n📌 **Recommended Workflow**:\n- Focus on 1 primary goal each morning.\n- Log progress incrementally after each session.\n- Review completed units every evening.',
+            'Goal Execution ($completedGoals of $totalGoals completed):\nBreak large objectives into immediate daily actions.\n\n- Focus on 1 primary goal each morning.\n- Log progress incrementally after each session.\n- Review completed units every evening.',
         contextSources: sources,
         suggestions: [
           'How to boost my streak?',
@@ -143,7 +145,7 @@ class AIAgentRepository {
 
     return AIMessage.agent(
       reply:
-          '🚀 **PERFORMX Personal Growth Coach**:\nI am your AI agent for daily productivity, performance analytics, and personal growth.\n\n📌 **How I can help you**:\n- **Goal Alignment**: Prioritize daily tasks to hit monthly targets.\n- **Focus Optimization**: Insights from your focus timer sessions.\n- **Streak Protection**: Actionable tips to keep your consistency high.',
+          'PERFORMX Personal Growth Coach:\nToday you have logged ${focusMins}m of focus and completed $completedGoals of $totalGoals goals.\n\n- Goal Alignment: Prioritize one high-leverage task.\n- Focus Optimization: Run a 25m Pomodoro or 50m Deep Work block.\n- Streak Protection: Keep your $streak-day momentum alive.',
       contextSources: sources,
       suggestions: [
         'How to boost my streak?',

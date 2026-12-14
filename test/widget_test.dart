@@ -26,6 +26,6 @@ void main() {
     await tester.tap(find.text('Track'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Track & Consistency'), findsOneWidget);
+    expect(find.text('Consistency & Heatmap'), findsOneWidget);
   });
 }

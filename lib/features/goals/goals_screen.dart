@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/adaptive_box_holder.dart';
 import '../../shared/models/goal.dart';
 import '../../shared/providers/performance_provider.dart';
-import '../../shared/repositories/performx_repository.dart';
 
 class GoalsScreen extends ConsumerStatefulWidget {
   const GoalsScreen({super.key});
@@ -16,28 +15,6 @@ class GoalsScreen extends ConsumerStatefulWidget {
 
 class _GoalsScreenState extends ConsumerState<GoalsScreen> {
   GoalTimeframe selectedTimeframe = GoalTimeframe.monthly;
-
-  Future<void> _runAction(Future<void> Function() action) async {
-    try {
-      await action();
-    } on PerformxApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message),
-          backgroundColor: AppColors.danger,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Failed to update goal: $e'),
-          backgroundColor: AppColors.danger,
-        ),
-      );
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -60,7 +37,7 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
                 context: context,
                 builder: (context) => _AddGoalDialog(
                   timeframe: selectedTimeframe,
-                  onCreate: (goal) => _runAction(() => notifier.addGoal(goal)),
+                  onCreate: (goal) => notifier.addGoal(goal),
                 ),
               );
             },
@@ -68,7 +45,7 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(20.0),
+        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 12.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -85,12 +62,13 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
                         timeframe.name.toUpperCase(),
                         style: TextStyle(
                           color: isSelected
-                              ? Colors.white
+                              ? AppColors.textOnPrimary
                               : AppColors.textSecondary,
                           fontWeight: isSelected
                               ? FontWeight.bold
                               : FontWeight.normal,
-                          fontSize: 12,
+                          fontSize: 11,
+                          letterSpacing: 0.8,
                         ),
                       ),
                       selected: isSelected,
@@ -113,9 +91,9 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
                 }).toList(),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
 
-            // Goals List
+            // Compact Goals List
             Expanded(
               child: RefreshIndicator(
                 onRefresh: () => notifier.refresh(),
@@ -131,16 +109,16 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
                                 children: [
                                   Icon(
                                     Icons.flag_outlined,
-                                    size: 48,
+                                    size: 40,
                                     color: AppColors.textMuted
                                         .withValues(alpha: 0.5),
                                   ),
                                   const SizedBox(height: 12),
                                   Text(
-                                    'No ${selectedTimeframe.name} goals yet',
+                                    'No ${selectedTimeframe.name} goals set',
                                     style: const TextStyle(
                                       color: AppColors.textMuted,
-                                      fontSize: 14,
+                                      fontSize: 13,
                                     ),
                                   ),
                                 ],
@@ -157,131 +135,158 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
                           final formattedDeadline =
                               DateFormat('d MMM').format(goal.deadline);
 
-                          return AdaptiveBoxHolder(
-                            margin: const EdgeInsets.only(bottom: 16),
-                            padding: const EdgeInsets.all(18),
-                            color: AppColors.cardBackground,
-                            border: Border.all(color: AppColors.border),
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: AppColors.cardBackground,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: AppColors.border,
+                                width: 1,
+                              ),
+                            ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                // Top Header Row
                                 Row(
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
-                                    AdaptiveBoxHolder(
+                                    Container(
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 10, vertical: 4),
-                                      color: AppColors.goalsCyan
-                                          .withValues(alpha: 0.15),
+                                          horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.accentCyan
+                                            .withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: AppColors.accentCyan
+                                              .withValues(alpha: 0.3),
+                                        ),
+                                      ),
                                       child: Text(
-                                        goal.category,
+                                        goal.category.toUpperCase(),
                                         style: const TextStyle(
-                                          color: AppColors.goalsCyan,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.accentCyan,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          letterSpacing: 0.8,
                                         ),
                                       ),
                                     ),
                                     Row(
                                       children: [
                                         Text(
-                                          'Deadline: $formattedDeadline',
+                                          'Due $formattedDeadline',
                                           style: const TextStyle(
                                             color: AppColors.textMuted,
-                                            fontSize: 12,
+                                            fontSize: 11,
                                           ),
                                         ),
                                         const SizedBox(width: 4),
-                                        IconButton(
-                                          tooltip: 'Delete Goal',
-                                          padding: EdgeInsets.zero,
-                                          constraints: const BoxConstraints(),
-                                          icon: const Icon(
-                                            Icons.delete_outline_rounded,
-                                            size: 18,
-                                            color: AppColors.textMuted,
-                                          ),
-                                          onPressed: () => _runAction(
-                                            () => notifier.deleteGoal(goal.id),
+                                        InkWell(
+                                          onTap: () => notifier.deleteGoal(goal.id),
+                                          borderRadius: BorderRadius.circular(12),
+                                          child: const Padding(
+                                            padding: EdgeInsets.all(4.0),
+                                            child: Icon(
+                                              Icons.delete_outline_rounded,
+                                              size: 16,
+                                              color: AppColors.textMuted,
+                                            ),
                                           ),
                                         ),
                                       ],
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 10),
+
+                                // Title
                                 Text(
                                   goal.title,
                                   style: const TextStyle(
                                     color: AppColors.textPrimary,
-                                    fontSize: 16,
+                                    fontSize: 15,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 10),
 
-                                // Progress bar
+                                // Progress Ratio & Bar
                                 Row(
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
                                       '${goal.completedUnits} / ${goal.totalUnits} ${goal.unitLabel}',
-                                      style: const TextStyle(
+                                      style: GoogleFonts.jetBrainsMono(
                                         color: AppColors.textSecondary,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w500,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures()
+                                        ],
                                       ),
                                     ),
                                     Text(
                                       '${(goal.progressPercentage * 100).toInt()}%',
-                                      style: const TextStyle(
-                                        color: AppColors.primary,
-                                        fontSize: 13,
+                                      style: GoogleFonts.jetBrainsMono(
+                                        color: goal.isCompleted
+                                            ? AppColors.accentSage
+                                            : AppColors.primary,
+                                        fontSize: 12.5,
                                         fontWeight: FontWeight.bold,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures()
+                                        ],
                                       ),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 6),
                                 ClipRRect(
-                                  borderRadius: BorderRadius.circular(6),
+                                  borderRadius: BorderRadius.circular(4),
                                   child: LinearProgressIndicator(
                                     value: goal.progressPercentage,
                                     backgroundColor: AppColors.cardSecondary,
                                     color: goal.isCompleted
-                                        ? AppColors.success
+                                        ? AppColors.accentSage
                                         : AppColors.primary,
-                                    minHeight: 8,
+                                    minHeight: 6,
                                   ),
                                 ),
-                                const SizedBox(height: 14),
+                                const SizedBox(height: 12),
 
+                                // Bottom Target Action Row
                                 Row(
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
                                       goal.isCompleted
-                                          ? 'Completed!'
-                                          : '${goal.remainingUnits} ${goal.unitLabel} remaining',
+                                          ? '✓ Completed'
+                                          : '${goal.remainingUnits} ${goal.unitLabel} left',
                                       style: TextStyle(
                                         color: goal.isCompleted
-                                            ? AppColors.success
+                                            ? AppColors.accentSage
                                             : AppColors.textMuted,
                                         fontSize: 12,
                                         fontWeight: goal.isCompleted
-                                            ? FontWeight.w600
-                                            : FontWeight.normal,
+                                            ? FontWeight.bold
+                                            : FontWeight.w500,
                                       ),
                                     ),
                                     ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor:
                                             AppColors.cardSecondary,
-                                        foregroundColor: AppColors.primaryLight,
+                                        foregroundColor: AppColors.primary,
                                         elevation: 0,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 8),
                                         shape: RoundedRectangleBorder(
                                           borderRadius:
                                               BorderRadius.circular(10),
@@ -291,13 +296,18 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
                                       ),
                                       onPressed: goal.isCompleted
                                           ? null
-                                          : () => _runAction(
-                                                () => notifier
-                                                    .incrementGoalProgress(
-                                                        goal.id),
+                                          : () => notifier.incrementGoalProgress(
+                                                goal.id,
                                               ),
-                                      icon: const Icon(Icons.add, size: 16),
-                                      label: const Text('Log Unit'),
+                                      icon: const Icon(Icons.add_rounded,
+                                          size: 15),
+                                      label: const Text(
+                                        'Log Unit',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -317,7 +327,7 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
 
 class _AddGoalDialog extends StatefulWidget {
   final GoalTimeframe timeframe;
-  final Future<void> Function(Goal goal) onCreate;
+  final Function(Goal goal) onCreate;
 
   const _AddGoalDialog({
     required this.timeframe,
@@ -379,6 +389,10 @@ class _AddGoalDialogState extends State<_AddGoalDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: AppColors.cardBackground,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: AppColors.border),
+      ),
       title: const Text('Add New Goal'),
       content: SingleChildScrollView(
         child: Column(
@@ -432,7 +446,10 @@ class _AddGoalDialogState extends State<_AddGoalDialog> {
         ElevatedButton(
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
+            foregroundColor: AppColors.textOnPrimary,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
           ),
           onPressed: _submit,
           child: const Text('Create Goal'),

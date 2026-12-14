@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../core/services/local_storage_service.dart';
-import '../../features/auth/providers/auth_provider.dart';
+import '../../data/repositories/performance_repository.dart';
 import '../../features/track/models/tracker_entry.dart';
 import '../../features/track/providers/track_provider.dart';
 import '../models/focus_session.dart';
@@ -78,26 +79,40 @@ class PerformanceState {
 }
 
 class PerformanceNotifier extends Notifier<PerformanceState> {
-  late final PerformxRepository _repository;
+  late final PerformanceRepository _repository;
   late final LocalStorageService _storage;
+  StreamSubscription<List<Goal>>? _goalsSub;
+  StreamSubscription<List<FocusSession>>? _sessionsSub;
 
   @override
   PerformanceState build() {
-    _repository = ref.watch(performxRepositoryProvider);
+    _repository = ref.watch(performanceRepositoryProvider);
     _storage = ref.watch(localStorageServiceProvider);
 
-    ref.listen<AuthState>(authProvider, (prev, next) {
-      if (prev == null) return;
-      if (prev.token != next.token) {
-        if (!next.isAuthenticated && prev.isAuthenticated) {
-          Future.microtask(() async {
-            await _storage.clearPerformanceCache();
-            await _loadAll();
-          });
-        } else if (next.isAuthenticated) {
-          Future.microtask(_loadAll);
-        }
-      }
+    _goalsSub?.cancel();
+    _sessionsSub?.cancel();
+
+    _goalsSub = _repository.watchGoals().listen((goals) {
+      _recomputeFromState(
+        goals: goals,
+        sessions: state.focusSessions,
+        trackState: ref.read(trackProvider),
+        isLoading: false,
+      );
+    });
+
+    _sessionsSub = _repository.watchFocusSessions().listen((sessions) {
+      _recomputeFromState(
+        goals: state.goals,
+        sessions: sessions,
+        trackState: ref.read(trackProvider),
+        isLoading: false,
+      );
+    });
+
+    ref.onDispose(() {
+      _goalsSub?.cancel();
+      _sessionsSub?.cancel();
     });
 
     ref.listen<TrackState>(trackProvider, (prev, next) {
@@ -129,24 +144,19 @@ class PerformanceNotifier extends Notifier<PerformanceState> {
   Future<void> _loadAll() async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      await ref.read(authProvider.notifier).ensureInitialized();
-      final goals = await _repository.fetchGoals();
-      final sessions = await _repository.fetchFocusSessions();
+      final goals = await _repository.getAllGoals();
+      final sessions = await _repository.getAllFocusSessions();
       final todayKey = DateFormat('yyyy-MM-dd').format(DateTime.now());
       final review = await _storage.getDailyReview(todayKey);
-      final remoteReport = await _repository.fetchAnalyticsSummary();
       final trackState = ref.read(trackProvider);
 
       _recomputeFromState(
         goals: goals,
         sessions: sessions,
         trackState: trackState,
-        remoteReport: remoteReport,
         todayReview: review,
         isLoading: false,
       );
-    } on PerformxApiException catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: e.message);
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
@@ -165,37 +175,25 @@ class PerformanceNotifier extends Notifier<PerformanceState> {
   }
 
   Future<void> addGoal(Goal goal) async {
-    final created = await _repository.createGoal(goal);
-    final updated = [...state.goals, created];
-    _recomputeFromState(
-      goals: updated,
-      sessions: state.focusSessions,
-      trackState: ref.read(trackProvider),
+    await _repository.createGoal(
+      title: goal.title,
+      category: goal.category,
+      totalUnits: goal.totalUnits,
+      unitLabel: goal.unitLabel,
+      dueDate: goal.deadline,
+      timeframe: goal.timeframe,
     );
+    await refresh();
   }
 
   Future<void> incrementGoalProgress(String id, {int incrementBy = 1}) async {
-    final updatedGoal =
-        await _repository.incrementGoal(id, incrementBy: incrementBy);
-    if (updatedGoal == null) return;
-    final updated = state.goals
-        .map((g) => g.id == id ? updatedGoal : g)
-        .toList();
-    _recomputeFromState(
-      goals: updated,
-      sessions: state.focusSessions,
-      trackState: ref.read(trackProvider),
-    );
+    await _repository.incrementGoal(id, incrementBy: incrementBy);
+    await refresh();
   }
 
   Future<void> deleteGoal(String id) async {
     await _repository.deleteGoal(id);
-    final updated = state.goals.where((g) => g.id != id).toList();
-    _recomputeFromState(
-      goals: updated,
-      sessions: state.focusSessions,
-      trackState: ref.read(trackProvider),
-    );
+    await refresh();
   }
 
   Future<void> logFocusSession({
@@ -204,20 +202,13 @@ class PerformanceNotifier extends Notifier<PerformanceState> {
     String type = 'Pomodoro',
   }) async {
     if (durationMinutes <= 0) return;
-    final session = FocusSession(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      tagOrGoal: tagOrGoal.trim().isEmpty ? state.activeTimerTag : tagOrGoal.trim(),
+    final tag = tagOrGoal.trim().isEmpty ? state.activeTimerTag : tagOrGoal.trim();
+    await _repository.logFocusSession(
+      tag: tag,
       durationMinutes: durationMinutes,
-      completedAt: DateTime.now(),
       type: type,
     );
-    final saved = await _repository.logFocusSession(session);
-    final updatedSessions = [saved, ...state.focusSessions];
-    _recomputeFromState(
-      goals: state.goals,
-      sessions: updatedSessions,
-      trackState: ref.read(trackProvider),
-    );
+    await refresh();
   }
 
   Future<void> saveDailyReview({
@@ -243,7 +234,6 @@ class PerformanceNotifier extends Notifier<PerformanceState> {
     required List<Goal> goals,
     required List<FocusSession> sessions,
     required TrackState trackState,
-    AnalyticsReport? remoteReport,
     Map<String, dynamic>? todayReview,
     bool? isLoading,
   }) {
@@ -263,8 +253,7 @@ class PerformanceNotifier extends Notifier<PerformanceState> {
       totalFocusMins += s.durationMinutes;
       final localTime = s.completedAt.toLocal();
       final dayKey = DateFormat('yyyy-MM-dd').format(localTime);
-      focusMinsByDay[dayKey] =
-          (focusMinsByDay[dayKey] ?? 0) + s.durationMinutes;
+      focusMinsByDay[dayKey] = (focusMinsByDay[dayKey] ?? 0) + s.durationMinutes;
       if (dayKey == todayKey) {
         focusMinsToday += s.durationMinutes;
       }
@@ -283,8 +272,8 @@ class PerformanceNotifier extends Notifier<PerformanceState> {
 
     final attendancePct = trackState.summary?.attendancePercentage ??
         (trackTotal > 0 ? (trackDone / trackTotal) * 100.0 : 0.0);
-    final streakDays = trackState.summary?.consistencyStreak ??
-        (trackDone > 0 ? 1 : 0);
+    final streakDays =
+        trackState.summary?.consistencyStreak ?? (focusMinsToday > 0 || trackDone > 0 ? 1 : 0);
 
     int computedScore = 0;
     if (totalTargets > 0 || focusMinsToday > 0) {
@@ -298,45 +287,34 @@ class PerformanceNotifier extends Notifier<PerformanceState> {
       }
     }
 
-    final trends = remoteReport != null && remoteReport.weeklyTrends.length == 7
-        ? remoteReport.weeklyTrends
-        : List<WeeklyTrendPoint>.generate(7, (idx) {
-            final dayDate = todayDate.subtract(Duration(days: 6 - idx));
-            final dayKey = DateFormat('yyyy-MM-dd').format(dayDate);
-            final dayLabel = DateFormat('E').format(dayDate);
-            final mins = focusMinsByDay[dayKey] ?? 0;
-            final hours = double.parse((mins / 60.0).toStringAsFixed(2));
-            final dayScore = dayKey == todayKey
-                ? computedScore
-                : (math.min(mins / 120.0, 1.0) * 100.0).round().clamp(0, 100);
-            return WeeklyTrendPoint(
-              day: dayLabel,
-              date: dayKey,
-              score: dayScore,
-              focusHours: hours,
-            );
-          });
-
-    final finalScore = remoteReport != null &&
-            remoteReport.summary.totalTargets == totalTargets &&
-            remoteReport.summary.focusMinutesToday == focusMinsToday
-        ? remoteReport.summary.score
-        : computedScore;
+    final trends = List<WeeklyTrendPoint>.generate(7, (idx) {
+      final dayDate = todayDate.subtract(Duration(days: 6 - idx));
+      final dayKey = DateFormat('yyyy-MM-dd').format(dayDate);
+      final dayLabel = DateFormat('E').format(dayDate);
+      final mins = focusMinsByDay[dayKey] ?? 0;
+      final hours = double.parse((mins / 60.0).toStringAsFixed(2));
+      final dayScore = dayKey == todayKey
+          ? computedScore
+          : (math.min(mins / 120.0, 1.0) * 100.0).round().clamp(0, 100);
+      return WeeklyTrendPoint(
+        day: dayLabel,
+        date: dayKey,
+        score: dayScore,
+        focusHours: hours,
+      );
+    });
 
     String statusText = 'Getting started';
-    if (finalScore >= 80) {
+    if (computedScore >= 80) {
       statusText = 'Great progress!';
-    } else if (finalScore >= 50) {
+    } else if (computedScore >= 50) {
       statusText = 'On track';
     } else if (totalTargets > 0 || focusMinsToday > 0) {
       statusText = 'Needs push';
     }
 
-    final totalHours = remoteReport != null && remoteReport.totalFocusHours > 0
-        ? remoteReport.totalFocusHours
-        : double.parse((totalFocusMins / 60.0).toStringAsFixed(2));
-
-    _storage.saveDailyScore(finalScore);
+    final totalHours = double.parse((totalFocusMins / 60.0).toStringAsFixed(2));
+    _storage.saveDailyScore(computedScore);
 
     state = state.copyWith(
       isLoading: isLoading ?? state.isLoading,
@@ -348,7 +326,7 @@ class PerformanceNotifier extends Notifier<PerformanceState> {
       todayReview: todayReview ?? state.todayReview,
       clearError: true,
       todayScore: PerformanceScore(
-        score: finalScore,
+        score: computedScore,
         statusText: statusText,
         completedTargets: completedTargets,
         totalTargets: totalTargets,

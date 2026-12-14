@@ -59,20 +59,38 @@ void main() {
       expect(agentMsg.provider, equals('gemini-2.5-flash'));
     });
 
-    test('Local RAG Fallback handles streak queries when unauthenticated', () async {
-      final repo = AIAgentRepository(ApiClient());
-      final msg = await repo.queryAgent('How can I boost my streak?');
+    test('Local RAG Fallback handles streak queries when backend is unreachable', () async {
+      final apiClient = ApiClient();
+      apiClient.dio.httpClientAdapter = _StubAdapter((options) async {
+        throw DioException.connectionError(
+          requestOptions: options,
+          reason: 'Connection refused',
+        );
+      });
+      final repo = AIAgentRepository(apiClient);
+      final msg = await repo.queryAgent(
+        'How can I boost my streak?',
+        snapshot: {'currentStreakDays': 4},
+      );
 
       expect(msg.isUser, isFalse);
       expect(msg.text, contains('Consistency'));
+      expect(msg.text, contains('4-day streak'));
       expect(msg.contextSources, isNotEmpty);
       expect(msg.suggestions, isNotEmpty);
       expect(msg.isFallback, isTrue);
-      expect(msg.notice, contains('Sign in'));
+      expect(msg.notice, contains('coaching rules'));
     });
 
     test('Local RAG Fallback handles focus queries', () async {
-      final repo = AIAgentRepository(ApiClient());
+      final apiClient = ApiClient();
+      apiClient.dio.httpClientAdapter = _StubAdapter((options) async {
+        throw DioException.connectionError(
+          requestOptions: options,
+          reason: 'Connection refused',
+        );
+      });
+      final repo = AIAgentRepository(apiClient);
       final msg = await repo.queryAgent('Analyze my focus hours');
 
       expect(msg.isUser, isFalse);
@@ -81,10 +99,9 @@ void main() {
       expect(msg.isFallback, isTrue);
     });
 
-    test('Online RAG queries backend /ai/agent and /ai/context when authenticated',
+    test('Online RAG queries backend /ai/agent and /ai/context without auth',
         () async {
       final apiClient = ApiClient();
-      apiClient.setAuthToken('jwt-token');
       final adapter = _StubAdapter((options) async {
         expect(options.queryParameters.containsKey('tz_offset_minutes'), isTrue);
         if (options.path == ApiEndpoints.aiAgent) {
@@ -151,10 +168,21 @@ void main() {
   });
 
   group('AICoachScreen Widget Tests', () {
-    testWidgets('Shows AUTH NEEDED status instead of LIVE RAG when unauthenticated and sends query',
+    testWidgets('Shows OFFLINE status when backend is unreachable and sends query',
         (WidgetTester tester) async {
+      final apiClient = ApiClient();
+      apiClient.dio.httpClientAdapter = _StubAdapter((options) async {
+        throw DioException.connectionError(
+          requestOptions: options,
+          reason: 'Connection refused',
+        );
+      });
+
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            apiClientProvider.overrideWithValue(apiClient),
+          ],
           child: MaterialApp(
             theme: AppTheme.darkTheme,
             home: const AICoachScreen(),
@@ -163,8 +191,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('AUTH NEEDED'), findsOneWidget);
-      expect(find.text('LIVE RAG'), findsNothing);
+      expect(find.text('OFFLINE'), findsOneWidget);
+      expect(find.text('LIVE AI'), findsNothing);
 
       await tester.enterText(
         find.byType(TextField),
@@ -175,7 +203,7 @@ void main() {
 
       expect(find.text('How to boost my streak?'), findsOneWidget);
       expect(
-        find.textContaining('Consistency & Streak Growth Plan'),
+        find.textContaining('Consistency & Streak Plan'),
         findsOneWidget,
       );
       expect(find.text('Track Consistency'), findsOneWidget);

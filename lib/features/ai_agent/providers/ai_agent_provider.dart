@@ -1,8 +1,7 @@
 import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
-import '../../auth/providers/auth_provider.dart';
+import '../../../shared/providers/performance_provider.dart';
 import '../models/ai_message.dart';
 import '../repositories/ai_agent_repository.dart';
 
@@ -60,14 +59,8 @@ class AIAgentNotifier extends Notifier<AIAgentState> {
   @override
   AIAgentState build() {
     _repository = ref.watch(aiAgentRepositoryProvider);
-    final isAuthenticated = ref.watch(
-      authProvider.select((s) => s.isAuthenticated),
-    );
-    if (isAuthenticated) {
-      Future.microtask(loadContextStatus);
-      return const AIAgentState();
-    }
-    return const AIAgentState(isBackendRagReady: false);
+    Future.microtask(loadContextStatus);
+    return const AIAgentState();
   }
 
   Future<void> loadContextStatus() async {
@@ -97,12 +90,24 @@ class AIAgentNotifier extends Notifier<AIAgentState> {
       messages: [...state.messages, userMsg],
     );
 
+    final perfState = ref.read(performanceProvider);
+    final snapshot = {
+      'currentHour': DateTime.now().hour,
+      'focusMinutesToday': perfState.todayScore.focusMinutesToday,
+      'currentStreakDays': perfState.todayScore.currentStreakDays,
+      'completedGoals': perfState.goals.where((g) => g.isCompleted).length,
+      'totalGoals': perfState.goals.length,
+      'activeTimerTag': perfState.activeTimerTag,
+    };
+
     try {
-      final responseMsg = await _repository.queryAgent(trimmed);
+      final responseMsg = await _repository.queryAgent(
+        trimmed,
+        snapshot: snapshot,
+      );
       state = state.copyWith(
         isLoading: false,
-        isBackendRagReady:
-            responseMsg.provider != 'offline_fallback' ? true : false,
+        isBackendRagReady: responseMsg.provider != 'offline_fallback',
         messages: [...state.messages, responseMsg],
         activeSuggestions: responseMsg.suggestions.isNotEmpty
             ? responseMsg.suggestions
@@ -111,7 +116,7 @@ class AIAgentNotifier extends Notifier<AIAgentState> {
     } catch (e) {
       final errorMsg = AIMessage.agent(
         reply:
-            '⚠️ Sorry, I encountered an issue retrieving growth advice. Please try again.',
+            'Sorry, I encountered an issue retrieving growth advice. Please try again.',
         isFallback: true,
         provider: 'offline_fallback',
       );

@@ -3,36 +3,66 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/adaptive_box_holder.dart';
+import '../../core/widgets/ai_insight_card.dart';
 import '../../core/widgets/performance_score_badge.dart';
 import '../../core/widgets/stat_tile.dart';
+import '../../data/repositories/performance_repository.dart';
 import '../../shared/providers/performance_provider.dart';
-import '../auth/providers/auth_provider.dart';
-import '../track/providers/track_provider.dart';
 import 'daily_review_dialog.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
-  String _greetingForHour(int hour) {
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-    return 'Good evening';
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(performanceProvider);
-    final authState = ref.watch(authProvider);
+    final userProfile = ref.watch(userProfileProvider);
+    final notifier = ref.read(performanceProvider.notifier);
+    final tabNotifier = ref.read(mainTabIndexProvider.notifier);
     final todayScore = state.todayScore;
+    final formattedDate = DateFormat('EEEE, d MMM').format(DateTime.now());
 
-    final now = DateTime.now();
-    final formattedDate = DateFormat('EEEE, d MMM').format(now);
-    final displayName = (authState.user?.name.trim().isNotEmpty ?? false)
-        ? authState.user!.name.trim().split(' ').first
-        : 'Achiever';
-    final avatarInitial = displayName.substring(0, 1).toUpperCase();
-    final hasSavedReview = state.todayReview != null;
+    // Dynamic Time of Day Greeting
+    final hour = DateTime.now().hour;
+    final greetingPrefix = hour < 12
+        ? 'Good morning'
+        : hour < 17
+            ? 'Good afternoon'
+            : 'Good evening';
+
+    final firstName = userProfile.name.split(' ').first;
+
+    // Dynamic PERFORMX AI Contextual Message
+    final topGoalTitle = state.goals.isNotEmpty
+        ? state.goals.first.title
+        : 'your top priority task';
+    final aiMessage = todayScore.focusMinutesToday < 30
+        ? "You usually focus best in blocks. Want to lock in '$topGoalTitle' now?"
+        : "Great momentum today! You've logged ${todayScore.formattedFocusTime} of quiet focus.";
+
+    IconData avatarIcon;
+    Color avatarColor;
+    switch (userProfile.avatarUrl) {
+      case 'preset_2':
+        avatarIcon = Icons.terminal_rounded;
+        avatarColor = AppColors.accentIris;
+        break;
+      case 'preset_3':
+        avatarIcon = Icons.psychology_rounded;
+        avatarColor = AppColors.accentCyan;
+        break;
+      case 'preset_4':
+        avatarIcon = Icons.fitness_center_rounded;
+        avatarColor = AppColors.accentSage;
+        break;
+      case 'preset_5':
+        avatarIcon = Icons.bolt_rounded;
+        avatarColor = AppColors.primaryLight;
+        break;
+      default:
+        avatarIcon = Icons.person_rounded;
+        avatarColor = AppColors.primary;
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -41,7 +71,7 @@ class DashboardScreen extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${_greetingForHour(now.hour)}, $displayName',
+              '$greetingPrefix, $firstName 👋',
               style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -49,9 +79,9 @@ class DashboardScreen extends ConsumerWidget {
               ),
             ),
             Text(
-              formattedDate,
+              "Let's make space for what matters today • $formattedDate",
               style: const TextStyle(
-                fontSize: 12,
+                fontSize: 11,
                 color: AppColors.textMuted,
                 fontWeight: FontWeight.w500,
               ),
@@ -59,38 +89,30 @@ class DashboardScreen extends ConsumerWidget {
           ],
         ),
         actions: [
+          // Dedicated PERFORMX AI Coach Icon Button
           IconButton(
-            tooltip: 'AI Growth Coach',
             onPressed: () => context.push('/ai-coach'),
             icon: const Icon(Icons.auto_awesome_rounded),
-            color: AppColors.primary,
+            color: AppColors.accentIris,
+            tooltip: 'Open PERFORMX AI Coach',
           ),
           IconButton(
-            tooltip: authState.isAuthenticated ? 'Sync Status' : 'Sign In',
-            onPressed: () =>
-                context.push(authState.isAuthenticated ? '/profile' : '/auth'),
-            icon: Icon(
-              authState.isAuthenticated
-                  ? Icons.cloud_done_outlined
-                  : Icons.cloud_off_rounded,
-            ),
-            color: authState.isAuthenticated
-                ? AppColors.success
-                : AppColors.warning,
+            onPressed: () => context.push('/profile'),
+            icon: const Icon(Icons.tune_rounded, size: 20),
+            color: AppColors.textSecondary,
+            tooltip: 'Preferences',
           ),
           Padding(
             padding: const EdgeInsets.only(right: 16.0),
             child: GestureDetector(
               onTap: () => context.push('/profile'),
               child: CircleAvatar(
-                radius: 18,
-                backgroundColor: AppColors.primary,
-                child: Text(
-                  avatarInitial,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
+                radius: 16,
+                backgroundColor: avatarColor.withValues(alpha: 0.2),
+                child: Icon(
+                  avatarIcon,
+                  size: 18,
+                  color: avatarColor,
                 ),
               ),
             ),
@@ -98,142 +120,135 @@ class DashboardScreen extends ConsumerWidget {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () async {
-          await Future.wait([
-            ref.read(trackProvider.notifier).refresh(),
-            ref.read(performanceProvider.notifier).refresh(),
-          ]);
-        },
+        onRefresh: () => notifier.refresh(),
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(20.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Performance Score Card (The Hero Component)
-              PerformanceScoreBadge(
-                score: todayScore.score,
-                statusText: todayScore.statusText,
-                completedTargets: todayScore.completedTargets,
-                totalTargets: todayScore.totalTargets,
-              ),
-              const SizedBox(height: 16),
-
-              // RAG AI Coach Callout Banner
-              AdaptiveBoxHolder(
-                onTap: () => context.push('/ai-coach'),
-                padding: const EdgeInsets.all(14),
-                gradient: LinearGradient(
-                  colors: [
-                    AppColors.focusPurple.withValues(alpha: 0.25),
-                    AppColors.cardBackground,
-                  ],
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
+              // Hero Daily Harmony Score Card
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(22.0),
+                decoration: BoxDecoration(
+                  color: AppColors.cardBackground,
+                  borderRadius: BorderRadius.circular(24.0),
+                  border: Border.all(color: AppColors.border),
+                  gradient: LinearGradient(
+                    colors: [
+                      AppColors.cardBackground,
+                      AppColors.cardSecondary.withValues(alpha: 0.5),
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
                 ),
-                border: Border.all(
-                  color: AppColors.focusPurple.withValues(alpha: 0.4),
-                ),
-                child: Row(
+                child: Column(
                   children: [
-                    AdaptiveBoxHolder(
-                      width: 40,
-                      height: 40,
-                      color: AppColors.focusPurple,
-                      child: const Center(
-                        child: Icon(
-                          Icons.psychology_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
+                    PerformanceScoreBadge(
+                      score: todayScore.score,
+                      statusText: todayScore.statusText,
+                      completedTargets: todayScore.completedTargets,
+                      totalTargets: todayScore.totalTargets,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      todayScore.statusText.toUpperCase(),
+                      style: const TextStyle(
+                        color: AppColors.primary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.2,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'AI Performance & Growth Agent',
-                            style: TextStyle(
-                              color: AppColors.textPrimary,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                            ),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'RAG-analyzed guidance for day-to-day work & goals',
-                            style: TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Balanced pace across targets, focus & daily consistency',
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 12,
                       ),
-                    ),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      color: AppColors.focusPurple,
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 20),
 
-              // 2x2 Metric Grid
-              Row(
-                children: [
-                  Expanded(
-                    child: StatTile(
-                      title: 'Focus Time',
-                      value: todayScore.formattedFocusTime,
-                      icon: Icons.timer_outlined,
-                      iconColor: AppColors.focusPurple,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: StatTile(
-                      title: 'Attendance',
-                      value: '${todayScore.attendancePercentage.toInt()}%',
-                      icon: Icons.calendar_month_outlined,
-                      iconColor: AppColors.attendanceOrange,
-                    ),
-                  ),
+              // PERFORMX AI Coach Contextual Insight Card
+              AiInsightCard(
+                title: 'PERFORMX AI • Today\'s Focus',
+                message: aiMessage,
+                actionChips: const [
+                  'Lock in top task',
+                  'Start 25m focus',
+                  'Evening review',
                 ],
+                onChipTap: (chip) {
+                  if (chip == 'Lock in top task') {
+                    tabNotifier.setTab(1);
+                  } else if (chip == 'Start 25m focus') {
+                    tabNotifier.setTab(2);
+                  } else {
+                    showDialog(
+                      context: context,
+                      builder: (context) => const DailyReviewDialog(),
+                    );
+                  }
+                },
+                onCardTap: () => context.push('/ai-coach'),
               ),
-              const SizedBox(height: 12),
-              Row(
+              const SizedBox(height: 20),
+
+              // 2x2 Bento Grid Metrics
+              GridView.count(
+                crossAxisCount: 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 14,
+                crossAxisSpacing: 14,
+                childAspectRatio: 1.3,
                 children: [
-                  Expanded(
-                    child: StatTile(
-                      title: 'Targets Done',
-                      value:
-                          '${todayScore.completedTargets} / ${todayScore.totalTargets}',
-                      icon: Icons.check_circle_outline,
-                      iconColor: AppColors.success,
-                    ),
+                  StatTile(
+                    title: 'Focus Hours',
+                    value: todayScore.formattedFocusTime,
+                    subtitle: 'Today\'s deep work',
+                    icon: Icons.timer_outlined,
+                    iconColor: AppColors.focusPurple,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: StatTile(
-                      title: 'Current Streak',
-                      value: '${todayScore.currentStreakDays} days',
-                      icon: Icons.local_fire_department_outlined,
-                      iconColor: AppColors.warning,
-                    ),
+                  StatTile(
+                    title: 'Consistency',
+                    value:
+                        '${todayScore.attendancePercentage.toStringAsFixed(0)}%',
+                    subtitle: 'Monthly attendance',
+                    icon: Icons.calendar_today_outlined,
+                    iconColor: AppColors.attendanceOrange,
+                  ),
+                  StatTile(
+                    title: 'Goals Achieved',
+                    value:
+                        '${todayScore.completedTargets}/${todayScore.totalTargets}',
+                    subtitle: 'Targets completed',
+                    icon: Icons.flag_outlined,
+                    iconColor: AppColors.goalsCyan,
+                  ),
+                  StatTile(
+                    title: 'Momentum Streak',
+                    value: '${todayScore.currentStreakDays}d',
+                    subtitle: 'Current daily streak',
+                    icon: Icons.local_fire_department_outlined,
+                    iconColor: AppColors.primary,
                   ),
                 ],
               ),
               const SizedBox(height: 24),
 
-              // Active Goals Preview Section
+              // Priority Goals & Targets Section Header
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text(
-                    'Active Goals',
+                    'Priority Targets',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
@@ -241,59 +256,97 @@ class DashboardScreen extends ConsumerWidget {
                     ),
                   ),
                   TextButton(
-                    onPressed: () {
-                      ref.read(mainTabIndexProvider.notifier).setTab(1);
-                    },
+                    onPressed: () => tabNotifier.setTab(1),
                     child: const Text(
-                      'View all',
+                      'View All ➔',
                       style: TextStyle(
                         color: AppColors.primary,
-                        fontSize: 13,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
 
-              if (state.goals.isEmpty)
-                AdaptiveBoxHolder(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(16),
-                  color: AppColors.cardBackground,
-                  border: Border.all(color: AppColors.border),
-                  onTap: () => ref.read(mainTabIndexProvider.notifier).setTab(1),
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              // Priority Goals Preview Card
+              if (state.goals.isEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: AppColors.cardBackground,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
                     children: [
-                      Text(
-                        'No goals yet — tap to create your first goal',
-                        style: TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 13,
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.1),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.flag_outlined,
+                            color: AppColors.primary),
+                      ),
+                      const SizedBox(width: 16),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Set your first priority goal',
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              'Break down big ambitions into daily actionable units.',
+                              style: TextStyle(
+                                color: AppColors.textMuted,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      Icon(Icons.add, color: AppColors.primary, size: 18),
                     ],
                   ),
-                )
-              else
+                ),
+              ] else ...[
                 ...state.goals.take(2).map((goal) {
-                  return AdaptiveBoxHolder(
-                    margin: const EdgeInsets.only(bottom: 12),
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.all(16),
-                    color: AppColors.cardBackground,
-                    border: Border.all(color: AppColors.border),
-                    onTap: () =>
-                        ref.read(mainTabIndexProvider.notifier).setTab(1),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    decoration: BoxDecoration(
+                      color: AppColors.cardBackground,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Row(
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.goalsCyan.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.track_changes_rounded,
+                            color: AppColors.goalsCyan,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
                                 goal.title,
                                 style: const TextStyle(
                                   color: AppColors.textPrimary,
@@ -301,132 +354,104 @@ class DashboardScreen extends ConsumerWidget {
                                   fontSize: 14,
                                 ),
                               ),
-                            ),
-                            Text(
-                              '${(goal.progressPercentage * 100).toInt()}%',
-                              style: const TextStyle(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
+                              const SizedBox(height: 4),
+                              Text(
+                                '${goal.completedUnits} / ${goal.totalUnits} ${goal.unitLabel} • ${goal.category}',
+                                style: const TextStyle(
+                                  color: AppColors.textMuted,
+                                  fontSize: 12,
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: LinearProgressIndicator(
-                            value: goal.progressPercentage,
-                            backgroundColor: AppColors.cardSecondary,
-                            color: AppColors.primary,
-                            minHeight: 6,
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 10),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              '${goal.completedUnits} / ${goal.totalUnits} ${goal.unitLabel}',
-                              style: const TextStyle(
-                                color: AppColors.textSecondary,
-                                fontSize: 12,
-                              ),
-                            ),
-                            Text(
-                              '${goal.remainingUnits} remaining',
-                              style: const TextStyle(
-                                color: AppColors.textMuted,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
+                        IconButton(
+                          icon: const Icon(Icons.add_circle_outline,
+                              color: AppColors.primary),
+                          onPressed: () => notifier.incrementGoalProgress(
+                            goal.id,
+                          ),
                         ),
                       ],
                     ),
                   );
                 }),
+              ],
+              const SizedBox(height: 24),
 
-              const SizedBox(height: 16),
-
-              // Daily Review Callout Banner
-              AdaptiveBoxHolder(
-                onTap: () {
-                  showDialog(
-                    context: context,
-                    builder: (context) => const DailyReviewDialog(),
-                  );
-                },
-                padding: const EdgeInsets.all(16),
-                gradient: LinearGradient(
-                  colors: [
-                    (hasSavedReview ? AppColors.success : AppColors.primary)
-                        .withValues(alpha: 0.2),
-                    AppColors.cardBackground,
-                  ],
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                ),
-                border: Border.all(
-                  color:
-                      (hasSavedReview ? AppColors.success : AppColors.primary)
-                          .withValues(alpha: 0.4),
+              // Daily Evening Review Section Header
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.cardBackground,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: Row(
                   children: [
-                    AdaptiveBoxHolder(
-                      width: 46,
-                      height: 46,
-                      color: hasSavedReview
-                          ? AppColors.success
-                          : AppColors.primary,
-                      child: Center(
-                        child: Icon(
-                          hasSavedReview
-                              ? Icons.check_rounded
-                              : Icons.rate_review_rounded,
-                          color: Colors.white,
-                          size: 22,
-                        ),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.15),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.rate_review_outlined,
+                        color: AppColors.primary,
+                        size: 22,
                       ),
                     ),
-                    const SizedBox(width: 16),
+                    const SizedBox(width: 14),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            hasSavedReview
-                                ? 'Today\'s Review Saved (${state.todayReview?['rating'] ?? 4}/5)'
-                                : 'Complete Daily Review',
-                            style: const TextStyle(
+                          const Text(
+                            'Evening Reflection',
+                            style: TextStyle(
                               color: AppColors.textPrimary,
                               fontWeight: FontWeight.bold,
-                              fontSize: 15,
+                              fontSize: 14,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            hasSavedReview
-                                ? 'Tap to view or update today\'s reflection'
-                                : 'Reflect on today\'s achievements & set tomorrow\'s focus',
+                            state.todayReview != null
+                                ? 'Completed for today • Rating: ${state.todayReview!['rating']}/5 ⭐'
+                                : 'Log accomplishments & review your daily pace',
                             style: const TextStyle(
-                              color: AppColors.textSecondary,
+                              color: AppColors.textMuted,
                               fontSize: 12,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      color: hasSavedReview
-                          ? AppColors.success
-                          : AppColors.primary,
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: AppColors.textOnPrimary,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: () {
+                        showDialog(
+                          context: context,
+                          builder: (context) => const DailyReviewDialog(),
+                        );
+                      },
+                      child: Text(
+                        state.todayReview != null ? 'Edit' : 'Review',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(height: 20),
             ],
           ),
         ),

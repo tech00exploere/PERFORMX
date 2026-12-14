@@ -2,13 +2,35 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../shared/models/focus_session.dart';
 import '../../shared/models/goal.dart';
+import '../../shared/models/user_profile.dart';
 
 class LocalStorageService {
   static const String _keyDailyScore = 'performx_daily_score';
   static const String _keyGoals = 'performx_goals';
   static const String _keyFocusSessions = 'performx_focus_sessions';
+  static const String _keyGoalTimeframes = 'performx_goal_timeframes';
   static const String _keyDailyReviewPrefix = 'performx_daily_review_';
   static const String _keyOfflineQueue = 'performx_perf_offline_queue';
+  static const String _keyUserProfile = 'performx_user_profile';
+
+  // User Profile
+  Future<void> saveUserProfile(UserProfile profile) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyUserProfile, profile.toRawJson());
+  }
+
+  Future<UserProfile> getUserProfile() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyUserProfile);
+    if (raw == null || raw.isEmpty) {
+      return UserProfile.defaultProfile();
+    }
+    try {
+      return UserProfile.fromRawJson(raw);
+    } catch (_) {
+      return UserProfile.defaultProfile();
+    }
+  }
 
   Future<void> saveDailyScore(int score) async {
     final prefs = await SharedPreferences.getInstance();
@@ -18,6 +40,24 @@ class LocalStorageService {
   Future<int> getDailyScore() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getInt(_keyDailyScore) ?? 0;
+  }
+
+  Future<void> setGoalTimeframe(String goalId, GoalTimeframe timeframe) async {
+    final map = await getGoalTimeframes();
+    map[goalId] = timeframe.name;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyGoalTimeframes, jsonEncode(map));
+  }
+
+  Future<Map<String, String>> getGoalTimeframes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyGoalTimeframes);
+    if (raw == null || raw.isEmpty) return {};
+    final decoded = jsonDecode(raw);
+    if (decoded is Map<String, dynamic>) {
+      return decoded.map((k, v) => MapEntry(k, v.toString()));
+    }
+    return {};
   }
 
   Future<bool> hasCachedGoals() async {
@@ -38,20 +78,9 @@ class LocalStorageService {
     final raw = prefs.getString(_keyGoals);
     if (raw == null || raw.isEmpty) return [];
     final decoded = jsonDecode(raw) as List;
-    final goals = decoded
+    return decoded
         .map((e) => Goal.fromJson(e as Map<String, dynamic>))
-        .where((g) =>
-            g.id != '1' &&
-            g.id != '2' &&
-            g.id != '3' &&
-            !g.title.contains('Complete 50 DSA') &&
-            !g.title.contains('Learn Flutter & Riverpod') &&
-            !g.title.contains('Daily Gym & Workout'))
         .toList();
-    if (goals.length != decoded.length) {
-      await cacheGoals(goals);
-    }
-    return goals;
   }
 
   Future<bool> hasCachedFocusSessions() async {
@@ -72,18 +101,9 @@ class LocalStorageService {
     final raw = prefs.getString(_keyFocusSessions);
     if (raw == null || raw.isEmpty) return [];
     final decoded = jsonDecode(raw) as List;
-    final sessions = decoded
+    return decoded
         .map((e) => FocusSession.fromJson(e as Map<String, dynamic>))
-        .where((s) =>
-            s.id != 'fs1' &&
-            s.id != 'fs2' &&
-            !s.tagOrGoal.contains('Learning Flutter') &&
-            !s.tagOrGoal.contains('DSA Array & Strings'))
         .toList();
-    if (sessions.length != decoded.length) {
-      await cacheFocusSessions(sessions);
-    }
-    return sessions;
   }
 
   Future<void> saveDailyReview(

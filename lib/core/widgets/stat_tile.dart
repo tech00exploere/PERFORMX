@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_colors.dart';
-import 'adaptive_box_holder.dart';
 
 class StatTile extends StatelessWidget {
   final String title;
@@ -20,10 +20,13 @@ class StatTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AdaptiveBoxHolder(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      color: AppColors.cardBackground,
-      border: Border.all(color: AppColors.border),
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.border),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -31,31 +34,25 @@ class StatTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                title,
+                title.toUpperCase(),
                 style: const TextStyle(
                   color: AppColors.textMuted,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.0,
                 ),
               ),
-              AdaptiveBoxHolder(
-                width: 32,
-                height: 32,
-                color: iconColor.withValues(alpha: 0.15),
-                child: Center(
-                  child: Icon(
-                    icon,
-                    color: iconColor,
-                    size: 16,
-                  ),
-                ),
+              Icon(
+                icon,
+                color: iconColor,
+                size: 16,
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Text(
             value,
-            style: const TextStyle(
+            style: GoogleFonts.jetBrainsMono(
               color: AppColors.textPrimary,
               fontSize: 20,
               fontWeight: FontWeight.bold,
@@ -66,7 +63,7 @@ class StatTile extends StatelessWidget {
             Text(
               subtitle!,
               style: const TextStyle(
-                color: AppColors.textSecondary,
+                color: AppColors.textMuted,
                 fontSize: 11,
               ),
             ),

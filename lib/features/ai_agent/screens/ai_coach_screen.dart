@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/adaptive_box_holder.dart';
-import '../../auth/providers/auth_provider.dart';
 import '../models/ai_message.dart';
 import '../providers/ai_agent_provider.dart';
 
@@ -48,36 +47,30 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(aiAgentProvider);
-    final authState = ref.watch(authProvider);
     final agentMessages = state.messages.where((m) => !m.isUser);
     final lastAgentMsg = agentMessages.isNotEmpty ? agentMessages.last : null;
 
     late final String bannerText;
     late final String statusBadge;
     late final Color statusColor;
-    if (!authState.isAuthenticated) {
-      bannerText =
-          'Sign in to connect Live Gemini RAG with your synced MongoDB metrics';
-      statusBadge = 'AUTH NEEDED';
-      statusColor = AppColors.warning;
-    } else if (lastAgentMsg != null && lastAgentMsg.isFallback) {
+    if (lastAgentMsg != null && lastAgentMsg.isFallback) {
       bannerText = lastAgentMsg.notice.isNotEmpty
           ? lastAgentMsg.notice
-          : 'Fallback active: using rule-based coaching';
+          : 'Offline mode: using on-device coaching rules';
       statusBadge = 'OFFLINE';
       statusColor = AppColors.warning;
     } else if (state.isBackendRagReady == false) {
-      bannerText = 'Cannot reach backend RAG service — offline rules active';
+      bannerText = 'Backend AI proxy unreachable — on-device coaching rules active';
       statusBadge = 'OFFLINE';
       statusColor = AppColors.warning;
     } else if (state.isBackendRagReady == true ||
         (lastAgentMsg != null && !lastAgentMsg.isFallback)) {
       bannerText =
-          'RAG Active: Live Gemini LLM synced with Goals, Focus & Track logs';
-      statusBadge = 'LIVE RAG';
+          'AI Coach Ready: Local productivity snapshot synced with PERFORMX proxy';
+      statusBadge = 'LIVE AI';
       statusColor = AppColors.success;
     } else {
-      bannerText = 'Checking backend RAG & MongoDB context...';
+      bannerText = 'Connecting to PERFORMX AI proxy...';
       statusBadge = 'SYNCING';
       statusColor = AppColors.goalsCyan;
     }
@@ -117,7 +110,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
               children: [
                 Icon(
                   Icons.psychology_outlined,
-                  color: statusBadge == 'LIVE RAG'
+                  color: statusBadge == 'LIVE AI'
                       ? AppColors.goalsCyan
                       : statusColor,
                   size: 18,
@@ -425,7 +418,7 @@ class _AILoadingBubble extends StatelessWidget {
               ),
               SizedBox(width: 10),
               Text(
-                'Gemini LLM synthesizing RAG advice...',
+                'Synthesizing coaching advice...',
                 style: TextStyle(
                   color: AppColors.textMuted,
                   fontSize: 12,
