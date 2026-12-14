@@ -1,7 +1,11 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/local_storage_service.dart';
+import '../../../data/repositories/performance_repository.dart';
 import '../../../shared/providers/performance_provider.dart';
+import '../../../shared/repositories/performx_repository.dart';
 import '../models/ai_message.dart';
 import '../repositories/ai_agent_repository.dart';
 
@@ -55,12 +59,33 @@ class AIAgentState {
 
 class AIAgentNotifier extends Notifier<AIAgentState> {
   late final AIAgentRepository _repository;
+  late final LocalStorageService _storage;
 
   @override
   AIAgentState build() {
     _repository = ref.watch(aiAgentRepositoryProvider);
-    Future.microtask(loadContextStatus);
+    _storage = ref.watch(localStorageServiceProvider);
+    Future.microtask(() async {
+      await loadContextStatus();
+      await _loadSavedConversation();
+    });
     return const AIAgentState();
+  }
+
+  String get _todayDateKey => DateFormat('yyyy-MM-dd').format(DateTime.now());
+
+  Future<void> _loadSavedConversation() async {
+    final rawList = await _storage.getTodayAiConversation(_todayDateKey);
+    if (rawList.isNotEmpty) {
+      final loadedMessages =
+          rawList.map((json) => AIMessage.fromJson(json)).toList();
+      state = state.copyWith(messages: loadedMessages);
+    }
+  }
+
+  Future<void> _persistTodayConversation() async {
+    final rawList = state.messages.map((m) => m.toJson()).toList();
+    await _storage.saveTodayAiConversation(_todayDateKey, rawList);
   }
 
   Future<void> loadContextStatus() async {
@@ -84,20 +109,30 @@ class AIAgentNotifier extends Notifier<AIAgentState> {
     if (trimmed.isEmpty || state.isLoading) return;
 
     final userMsg = AIMessage.user(trimmed);
+    final updatedMessages = [...state.messages, userMsg];
     state = state.copyWith(
       isLoading: true,
       clearError: true,
-      messages: [...state.messages, userMsg],
+      messages: updatedMessages,
     );
+    await _persistTodayConversation();
 
     final perfState = ref.read(performanceProvider);
+    final userProfile = ref.read(userProfileProvider);
+
+    // Rich RAG Context Pipeline Snapshot
     final snapshot = {
+      'userName': userProfile.name,
+      'targetRole': userProfile.targetRole,
+      'userBio': userProfile.bio,
       'currentHour': DateTime.now().hour,
       'focusMinutesToday': perfState.todayScore.focusMinutesToday,
       'currentStreakDays': perfState.todayScore.currentStreakDays,
+      'attendancePercentage': perfState.todayScore.attendancePercentage,
       'completedGoals': perfState.goals.where((g) => g.isCompleted).length,
       'totalGoals': perfState.goals.length,
       'activeTimerTag': perfState.activeTimerTag,
+      'todayReviewNote': perfState.todayReview?['notes'] ?? '',
     };
 
     try {
@@ -105,14 +140,17 @@ class AIAgentNotifier extends Notifier<AIAgentState> {
         trimmed,
         snapshot: snapshot,
       );
+
+      final finalMessages = [...state.messages, responseMsg];
       state = state.copyWith(
         isLoading: false,
         isBackendRagReady: responseMsg.provider != 'offline_fallback',
-        messages: [...state.messages, responseMsg],
+        messages: finalMessages,
         activeSuggestions: responseMsg.suggestions.isNotEmpty
             ? responseMsg.suggestions
             : state.activeSuggestions,
       );
+      await _persistTodayConversation();
     } catch (e) {
       final errorMsg = AIMessage.agent(
         reply:
@@ -125,14 +163,16 @@ class AIAgentNotifier extends Notifier<AIAgentState> {
         errorMessage: e.toString(),
         messages: [...state.messages, errorMsg],
       );
+      await _persistTodayConversation();
     }
   }
 
-  void clearConversation() {
+  Future<void> clearConversation() async {
     state = AIAgentState(
       isBackendRagReady: state.isBackendRagReady,
       ragContext: state.ragContext,
     );
+    await _storage.clearTodayAiConversation();
   }
 }
 

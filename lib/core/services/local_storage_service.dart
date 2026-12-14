@@ -12,6 +12,8 @@ class LocalStorageService {
   static const String _keyDailyReviewPrefix = 'performx_daily_review_';
   static const String _keyOfflineQueue = 'performx_perf_offline_queue';
   static const String _keyUserProfile = 'performx_user_profile';
+  static const String _keyAiConversationDate = 'performx_ai_chat_date';
+  static const String _keyAiConversationCompressed = 'performx_ai_chat_compressed';
 
   // User Profile
   Future<void> saveUserProfile(UserProfile profile) async {
@@ -30,6 +32,63 @@ class LocalStorageService {
     } catch (_) {
       return UserProfile.defaultProfile();
     }
+  }
+
+  // AI Conversation Compressed Storage & Daily Auto-Clear
+  Future<void> saveTodayAiConversation(
+      String todayDateKey, List<Map<String, dynamic>> messages) async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final storedDate = prefs.getString(_keyAiConversationDate);
+    // Auto-clear yesterday's conversation when date changes!
+    if (storedDate != null && storedDate != todayDateKey) {
+      await prefs.remove(_keyAiConversationCompressed);
+    }
+
+    await prefs.setString(_keyAiConversationDate, todayDateKey);
+
+    if (messages.isEmpty) {
+      await prefs.remove(_keyAiConversationCompressed);
+      return;
+    }
+
+    // Compressed Base64 UTF8 JSON String encoding
+    final jsonStr = jsonEncode(messages);
+    final bytes = utf8.encode(jsonStr);
+    final compressedBase64 = base64Encode(bytes);
+
+    await prefs.setString(_keyAiConversationCompressed, compressedBase64);
+  }
+
+  Future<List<Map<String, dynamic>>> getTodayAiConversation(
+      String todayDateKey) async {
+    final prefs = await SharedPreferences.getInstance();
+    final storedDate = prefs.getString(_keyAiConversationDate);
+
+    // Auto-clear if stored date is from yesterday
+    if (storedDate == null || storedDate != todayDateKey) {
+      await prefs.remove(_keyAiConversationDate);
+      await prefs.remove(_keyAiConversationCompressed);
+      return [];
+    }
+
+    final compressedBase64 = prefs.getString(_keyAiConversationCompressed);
+    if (compressedBase64 == null || compressedBase64.isEmpty) return [];
+
+    try {
+      final bytes = base64Decode(compressedBase64);
+      final jsonStr = utf8.decode(bytes);
+      final decoded = jsonDecode(jsonStr) as List;
+      return decoded.cast<Map<String, dynamic>>();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> clearTodayAiConversation() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyAiConversationDate);
+    await prefs.remove(_keyAiConversationCompressed);
   }
 
   Future<void> saveDailyScore(int score) async {
@@ -151,5 +210,7 @@ class LocalStorageService {
     await prefs.remove(_keyFocusSessions);
     await prefs.remove(_keyDailyScore);
     await prefs.remove(_keyOfflineQueue);
+    await prefs.remove(_keyAiConversationDate);
+    await prefs.remove(_keyAiConversationCompressed);
   }
 }

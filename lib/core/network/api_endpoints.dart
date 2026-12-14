@@ -3,11 +3,20 @@ import 'package:flutter/foundation.dart';
 class ApiEndpoints {
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
   static const String defaultProductionUrl = 'https://performx-slcj.onrender.com/api/v1';
+  static const String localBackendUrl = 'http://localhost:8080/api/v1';
 
-  // Base URL connected directly to Render Backend Server
+  // Smart Base URL: Auto-detects local host vs. production deployment
   static String get baseUrl {
     if (_envBaseUrl.isNotEmpty) {
       return _envBaseUrl;
+    }
+    if (kIsWeb) {
+      try {
+        final uri = Uri.base;
+        if (uri.host == 'localhost' || uri.host == '127.0.0.1') {
+          return localBackendUrl;
+        }
+      } catch (_) {}
     }
     return defaultProductionUrl;
   }

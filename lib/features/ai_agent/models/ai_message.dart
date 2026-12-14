@@ -47,4 +47,35 @@ class AIMessage {
         provider: provider,
         notice: notice,
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'text': text,
+        'isUser': isUser,
+        'timestamp': timestamp.toIso8601String(),
+        'contextSources': contextSources,
+        'suggestions': suggestions,
+        'isFallback': isFallback,
+        'provider': provider,
+        'notice': notice,
+      };
+
+  factory AIMessage.fromJson(Map<String, dynamic> json) => AIMessage(
+        id: json['id']?.toString() ?? '',
+        text: json['text']?.toString() ?? '',
+        isUser: json['isUser'] == true,
+        timestamp: DateTime.tryParse(json['timestamp']?.toString() ?? '') ??
+            DateTime.now(),
+        contextSources: (json['contextSources'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const [],
+        suggestions: (json['suggestions'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const [],
+        isFallback: json['isFallback'] == true,
+        provider: json['provider']?.toString() ?? 'gemini',
+        notice: json['notice']?.toString() ?? '',
+      );
 }

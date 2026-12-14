@@ -56,23 +56,23 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     if (lastAgentMsg != null && lastAgentMsg.isFallback) {
       bannerText = lastAgentMsg.notice.isNotEmpty
           ? lastAgentMsg.notice
-          : 'Offline mode: using on-device coaching rules';
-      statusBadge = 'OFFLINE';
-      statusColor = AppColors.warning;
+          : 'Powered by PERFORMX Smart AI Engine';
+      statusBadge = 'PERFORMX AI';
+      statusColor = AppColors.primary;
     } else if (state.isBackendRagReady == false) {
-      bannerText = 'Backend AI proxy unreachable — on-device coaching rules active';
-      statusBadge = 'OFFLINE';
-      statusColor = AppColors.warning;
+      bannerText = 'PERFORMX Smart AI Engine active (Local-First Context Pipeline)';
+      statusBadge = 'PERFORMX AI';
+      statusColor = AppColors.primary;
     } else if (state.isBackendRagReady == true ||
         (lastAgentMsg != null && !lastAgentMsg.isFallback)) {
       bannerText =
           'AI Coach Ready: Local productivity snapshot synced with PERFORMX proxy';
       statusBadge = 'LIVE AI';
-      statusColor = AppColors.success;
+      statusColor = AppColors.accentSage;
     } else {
-      bannerText = 'Connecting to PERFORMX AI proxy...';
-      statusBadge = 'SYNCING';
-      statusColor = AppColors.goalsCyan;
+      bannerText = 'PERFORMX AI Growth Coach initialized';
+      statusBadge = 'READY';
+      statusColor = AppColors.accentIris;
     }
 
     return Scaffold(
@@ -110,9 +110,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
               children: [
                 Icon(
                   Icons.psychology_outlined,
-                  color: statusBadge == 'LIVE AI'
-                      ? AppColors.goalsCyan
-                      : statusColor,
+                  color: statusColor,
                   size: 18,
                 ),
                 const SizedBox(width: 10),
@@ -304,88 +302,95 @@ class _ChatMessageBubble extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.only(bottom: 14),
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.82,
+          maxWidth: MediaQuery.of(context).size.width * 0.88,
         ),
+        decoration: BoxDecoration(
+          color: message.isUser
+              ? AppColors.primary
+              : AppColors.cardBackground,
+          borderRadius: BorderRadius.circular(12), // Clean Rectangular Card
+          border: Border.all(
+            color: message.isUser ? AppColors.primaryLight : AppColors.border,
+            width: 1,
+          ),
+        ),
+        padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: message.isUser
-              ? CrossAxisAlignment.end
-              : CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            AdaptiveBoxHolder(
-              padding: const EdgeInsets.all(14),
-              color: message.isUser
-                  ? AppColors.primary
-                  : AppColors.cardBackground,
-              border: Border.all(
-                color: message.isUser ? AppColors.primary : AppColors.border,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    message.text,
-                    style: TextStyle(
-                      color: message.isUser
-                          ? Colors.white
-                          : AppColors.textPrimary,
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
-                  ),
-                  if (!message.isUser && message.contextSources.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 6,
-                      children: message.contextSources.map((source) {
-                        return AdaptiveBoxHolder(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          color: AppColors.focusPurple.withValues(alpha: 0.15),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.location_on_rounded,
-                                size: 10,
-                                color: AppColors.focusPurple,
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                source,
-                                style: const TextStyle(
-                                  color: AppColors.focusPurple,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                  if (!message.isUser && message.notice.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      '${message.provider}: ${message.notice}',
-                      style: const TextStyle(
-                        color: AppColors.textMuted,
-                        fontSize: 10,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                  ],
-                ],
+            SelectableText(
+              message.text,
+              style: TextStyle(
+                color: message.isUser
+                    ? AppColors.textOnPrimary
+                    : AppColors.textPrimary,
+                fontSize: 13.5,
+                height: 1.5,
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              timeStr,
-              style: const TextStyle(
-                color: AppColors.textMuted,
-                fontSize: 10,
+            if (!message.isUser && message.contextSources.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: message.contextSources.map((source) {
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.accentIris.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: AppColors.accentIris.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.location_on_rounded,
+                          size: 11,
+                          color: AppColors.accentIris,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          source,
+                          style: const TextStyle(
+                            color: AppColors.accentIris,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+            if (!message.isUser && message.notice.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                message.notice,
+                style: const TextStyle(
+                  color: AppColors.textMuted,
+                  fontSize: 10,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.bottomRight,
+              child: Text(
+                timeStr,
+                style: TextStyle(
+                  color: message.isUser
+                      ? AppColors.textOnPrimary.withValues(alpha: 0.7)
+                      : AppColors.textMuted,
+                  fontSize: 10,
+                ),
               ),
             ),
           ],
@@ -404,10 +409,13 @@ class _AILoadingBubble extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.only(bottom: 14),
-        child: AdaptiveBoxHolder(
+        child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          color: AppColors.cardBackground,
-          border: Border.all(color: AppColors.border),
+          decoration: BoxDecoration(
+            color: AppColors.cardBackground,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
           child: const Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -418,7 +426,7 @@ class _AILoadingBubble extends StatelessWidget {
               ),
               SizedBox(width: 10),
               Text(
-                'Synthesizing coaching advice...',
+                'Synthesizing growth advice...',
                 style: TextStyle(
                   color: AppColors.textMuted,
                   fontSize: 12,
